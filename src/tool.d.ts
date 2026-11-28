@@ -119,7 +119,7 @@ export type ToolUseDecision = {
 
 export type ToolUseCheckResult =
   | ToolUseDecision
-  | { action: "error"; reason: string };
+  | { action: "path_resolution_error"; reason: string };
 
 export type ToolUseApprover = {
   isAllowedToolUse: (

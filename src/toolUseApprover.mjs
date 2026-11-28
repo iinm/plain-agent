@@ -46,7 +46,7 @@ export function createToolUseApprover({
 
     const target = await noThrow(async () => resolveFileTarget?.(toolUse));
     if (target instanceof Error) {
-      return { action: "error", reason: target.message };
+      return { action: "path_resolution_error", reason: target.message };
     }
 
     if (ruleDecision) {

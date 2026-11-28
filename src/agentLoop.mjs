@@ -214,12 +214,15 @@ export function createAgentLoop({
       // Consume auto-approvals in request order, including sandbox checks.
       /** @type {ToolUseCheckResult[]} */
       const decisions = [];
-      /** @type {"deny" | "error" | undefined} */
+      /** @type {"deny" | "path_resolution_error" | undefined} */
       let blockedBy;
       for (const toolUse of toolUseParts) {
         const decision = await toolUseApprover.isAllowedToolUse(toolUse);
         decisions.push(decision);
-        if (decision.action === "deny" || decision.action === "error") {
+        if (
+          decision.action === "deny" ||
+          decision.action === "path_resolution_error"
+        ) {
           blockedBy = decision.action;
           break;
         }
@@ -227,15 +230,15 @@ export function createAgentLoop({
 
       if (blockedBy) {
         const skippedMessage =
-          blockedBy === "error"
-            ? "Tool call skipped because another call's file target could not be resolved"
+          blockedBy === "path_resolution_error"
+            ? "Skipped because a file path could not be resolved for another tool call in the same batch."
             : "Tool call skipped because another call in the batch was denied";
         const toolResults = toolUseParts.map((toolUse, index) => {
           const decision = decisions.at(index);
-          if (decision?.action === "error") {
+          if (decision?.action === "path_resolution_error") {
             return toolExecutor.createErrorResult(
               toolUse,
-              `Could not resolve file target: ${decision.reason}`,
+              `Could not resolve file path: ${decision.reason}`,
             );
           }
           if (decision?.action === "deny") {

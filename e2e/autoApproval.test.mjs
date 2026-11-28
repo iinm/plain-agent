@@ -460,11 +460,11 @@ describe("auto-approval", () => {
     assert.doesNotMatch(stripVTControlCharacters(output.join("")), /Approve/);
     assert.match(
       toolResults,
-      /"tool_call_id":"invalid-write","content":"Could not resolve file target: [^"]*Not a directory: [^"]*\/reports"/,
+      /"tool_call_id":"invalid-write","content":"Could not resolve file path: [^"]*Not a directory: [^"]*\/reports"/,
     );
     assert.match(
       toolResults,
-      /"tool_call_id":"valid-write","content":"Tool call skipped because another call's file target could not be resolved"/,
+      /"tool_call_id":"valid-write","content":"Skipped because a file path could not be resolved for another tool call in the same batch\."/,
     );
     await assert.rejects(fs.access(siblingPath), { code: "ENOENT" });
   });
