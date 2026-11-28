@@ -116,10 +116,14 @@ export type ToolUseDecision = {
   path?: ApprovalPath;
 };
 
+export type ToolUseCheckResult =
+  | ToolUseDecision
+  | { action: "error"; reason: string };
+
 export type ToolUseApprover = {
   isAllowedToolUse: (
     toolUse: MessageContentToolUse,
-  ) => Promise<ToolUseDecision>;
+  ) => Promise<ToolUseCheckResult>;
   /** Check a preview read without consuming an approval, using sandbox facts when supplied. */
   canAutoApproveFileRead: (
     filePath: string,

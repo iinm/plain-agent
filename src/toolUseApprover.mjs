@@ -1,5 +1,5 @@
 /**
- * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseDecision, ToolUsePattern } from './tool'
+ * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
  * @import { FileTarget } from "./fileAccess.mjs"
  * @import { ResolvedToolPath } from "./toolInputValidator.mjs"
  * @import { MessageContentToolUse } from './model'
@@ -38,7 +38,7 @@ export function createToolUseApprover({
 
   /**
    * @param {MessageContentToolUse} toolUse
-   * @returns {Promise<ToolUseDecision>}
+   * @returns {Promise<ToolUseCheckResult>}
    */
   async function isAllowedToolUse(toolUse) {
     const ruleDecision = decideApprovalRule(toolUse);
@@ -46,10 +46,7 @@ export function createToolUseApprover({
 
     const target = await noThrow(async () => resolveFileTarget?.(toolUse));
     if (target instanceof Error) {
-      return {
-        action: defaultAction,
-        reason: target.message,
-      };
+      return { action: "error", reason: target.message };
     }
 
     if (ruleDecision) {

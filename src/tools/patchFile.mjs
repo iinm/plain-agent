@@ -39,13 +39,13 @@ export function createPatchFileTool(
         return undefined;
       }
 
+      const target = await noThrow(() =>
+        files.resolveToolTarget(input, FILE_TARGET),
+      );
+      if (target instanceof Error) return undefined;
+
       const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
       const preview = await noThrow(async () => {
-        const target = await files.resolveToolTarget(
-          input,
-          FILE_TARGET,
-          signal,
-        );
         const authorized = await files.authorizeRead(
           target,
           canReadPreview,
@@ -66,10 +66,7 @@ export function createPatchFileTool(
           ? snapshot.lines
           : undefined;
       });
-      if (
-        signal.aborted ||
-        (preview instanceof Error && preview.name === "TimeoutError")
-      ) {
+      if (signal.aborted) {
         throw new PatchPreviewTimeoutError();
       }
       return preview instanceof Error ? undefined : preview;
@@ -129,10 +126,9 @@ content at beginning of file
         startedPatches.add(input);
         const capture = canReadPreview
           ? await noThrow(async () => {
-              const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
               const previewTarget =
-                target ??
-                (await files.resolveToolTarget(input, FILE_TARGET, signal));
+                target ?? (await files.resolveToolTarget(input, FILE_TARGET));
+              const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
               const authorized = await files.authorizeRead(
                 previewTarget,
                 canReadPreview,

@@ -39,6 +39,19 @@ export function createToolExecutor(toolByName, options = {}) {
   };
 
   /**
+   * @param {MessageContentToolUse} toolUse
+   * @param {string} message
+   * @returns {MessageContentToolResult}
+   */
+  const createErrorResult = (toolUse, message) => ({
+    type: "tool_result",
+    toolUseId: toolUse.toolUseId,
+    toolName: toolUse.toolName,
+    content: [{ type: "text", text: maskSecrets(message) }],
+    isError: true,
+  });
+
+  /**
    * @typedef {ValidationSuccess | ValidationFailure} ValidationResult
    */
 
@@ -226,13 +239,7 @@ export function createToolExecutor(toolByName, options = {}) {
         )
       : await tool.impl(input);
     if (result instanceof Error) {
-      return {
-        type: "tool_result",
-        toolUseId: toolUse.toolUseId,
-        toolName: toolUse.toolName,
-        content: [{ type: "text", text: maskSecrets(result.message) }],
-        isError: true,
-      };
+      return createErrorResult(toolUse, result.message);
     }
 
     if (typeof result === "string") {
@@ -260,6 +267,7 @@ export function createToolExecutor(toolByName, options = {}) {
   };
 
   return {
+    createErrorResult,
     executeBatch,
     validateBatch,
   };

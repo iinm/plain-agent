@@ -356,7 +356,7 @@ describe("auto-approval", () => {
   });
 
   it("cancels a pending patch when the sandbox diff times out", async () => {
-    // given: a sandbox that stalls during file metadata inspection.
+    // given: a sandbox that resolves the target and stalls while reading it.
     const configPath = path.join(workDir, ".plain-agent", "config.json");
     const originalConfig = await fs.readFile(configPath, "utf8");
     cleanups.push(() => fs.writeFile(configPath, originalConfig));
@@ -365,7 +365,7 @@ describe("auto-approval", () => {
       command: "sh",
       args: [
         "-c",
-        'if [ "$1" = sh ]; then exec sleep 30; fi; exec "$@"',
+        'if [ "$1" = cat ]; then exec sleep 30; fi; exec "$@"',
         "test-wrapper",
       ],
     };
@@ -410,6 +410,63 @@ describe("auto-approval", () => {
 
     // then:
     assert.equal(calls, 2);
+  });
+
+  it("reports a file target error and skips the entire batch without asking", async () => {
+    // given: reports is a file, so the first write has no valid parent.
+    const configPath = path.join(workDir, ".plain-agent", "config.json");
+    const originalConfig = await fs.readFile(configPath, "utf8");
+    cleanups.push(() => fs.writeFile(configPath, originalConfig));
+    const config = JSON.parse(originalConfig);
+    config.sandbox = { command: "env" };
+    await fs.writeFile(configPath, JSON.stringify(config));
+
+    const reportsPath = path.join(workDir, "reports");
+    const siblingPath = path.join(workDir, "never-written.txt");
+    await fs.writeFile(reportsPath, "existing file");
+    cleanups.push(() => fs.unlink(reportsPath));
+    cleanups.push(() => fs.rm(siblingPath, { force: true }));
+
+    let calls = 0;
+    let toolResults = "";
+    respondWith = (body) => {
+      if (calls++ > 0) {
+        toolResults = body;
+        return sseTextResponse("batch-error-received");
+      }
+      return sseToolCallsResponse([
+        {
+          toolCallId: "invalid-write",
+          toolName: "write_file",
+          args: { filePath: "reports/current.csv", content: "new report" },
+        },
+        {
+          toolCallId: "valid-write",
+          toolName: "write_file",
+          args: { filePath: "never-written.txt", content: "other change" },
+        },
+      ]);
+    };
+
+    const { proc, output } = spawnAgent(workDir);
+    cleanups.push(() => closeAndWaitForExit(proc));
+
+    // when:
+    await waitForCliReady(proc, output);
+    proc.stdin.write("write the reports\n");
+    await waitForOutput(output, /batch-error-received/, 4000);
+
+    // then:
+    assert.doesNotMatch(stripVTControlCharacters(output.join("")), /Approve/);
+    assert.match(
+      toolResults,
+      /"tool_call_id":"invalid-write","content":"Could not resolve file target: [^"]*Not a directory: [^"]*\/reports"/,
+    );
+    assert.match(
+      toolResults,
+      /"tool_call_id":"valid-write","content":"Tool call skipped because another call's file target could not be resolved"/,
+    );
+    await assert.rejects(fs.access(siblingPath), { code: "ENOENT" });
   });
 
   it("shows approval reasons and resolved symlink paths above the batch prompt", async () => {

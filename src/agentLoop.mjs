@@ -2,7 +2,7 @@
  * @import { AgentEventSink, AgentBudgetConfig, ToolApprovalDecision } from "./agent"
  * @import { StateManager } from "./agentState.mjs"
  * @import { CallModel, MessageContentText, MessageContentImage, MessageContentToolResult, PartialMessageContent, MessageContentToolUse, ProviderTokenUsage } from "./model"
- * @import { ToolDefinition, ToolUseApprover, ToolUseDecision } from "./tool"
+ * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs";
  * @import { SubagentManager } from "./subagent.mjs"
  */
@@ -212,29 +212,35 @@ export function createAgentLoop({
       }
 
       // Consume auto-approvals in request order, including sandbox checks.
-      /** @type {ToolUseDecision[]} */
+      /** @type {ToolUseCheckResult[]} */
       const decisions = [];
       for (const toolUse of toolUseParts) {
-        decisions.push(await toolUseApprover.isAllowedToolUse(toolUse));
+        const decision = await toolUseApprover.isAllowedToolUse(toolUse);
+        decisions.push(decision);
+        if (decision.action === "error") break;
       }
 
-      const hasDeniedToolUse = decisions.some((d) => d.action === "deny");
-      if (hasDeniedToolUse) {
-        /** @type {MessageContentToolResult[]} */
+      const hasFileTargetError = decisions.some((d) => d.action === "error");
+      if (hasFileTargetError || decisions.some((d) => d.action === "deny")) {
+        const skippedMessage = hasFileTargetError
+          ? "Tool call skipped because another call's file target could not be resolved"
+          : "Tool call rejected due to other denied tool calls";
         const toolResults = toolUseParts.map((toolUse, index) => {
-          const decision = decisions[index];
-          const rejectionMessage =
-            decision.action === "deny"
-              ? `Tool call rejected. ${decision.reason || ""}`.trim()
-              : "Tool call rejected due to other denied tool calls";
+          const decision = decisions.at(index);
+          if (decision?.action === "error") {
+            return toolExecutor.createErrorResult(
+              toolUse,
+              `Could not resolve file target: ${decision.reason}`,
+            );
+          }
+          if (decision?.action === "deny") {
+            return toolExecutor.createErrorResult(
+              toolUse,
+              `Tool call rejected. ${decision.reason || ""}`.trim(),
+            );
+          }
 
-          return {
-            type: "tool_result",
-            toolUseId: toolUse.toolUseId,
-            toolName: toolUse.toolName,
-            content: [{ type: "text", text: rejectionMessage }],
-            isError: true,
-          };
+          return toolExecutor.createErrorResult(toolUse, skippedMessage);
         });
         stateManager.appendMessages([{ role: "user", content: toolResults }]);
         continue;

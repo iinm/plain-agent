@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import fs from "node:fs/promises";
 import { afterEach, describe, it } from "node:test";
+import { createFileAccess } from "../fileAccess.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import {
   collectPatchLineRanges,
@@ -916,6 +917,41 @@ describe("patch preview snapshots", () => {
       await cleanup();
     }
     cleanups.length = 0;
+  });
+
+  it("shows the diff even when resolving the target exceeds the preview timeout", async (t) => {
+    // given:
+    const filePath = await writeTmp(["original"]);
+    const files = createFileAccess();
+    const finishResolution = Promise.withResolvers();
+    const tool = createPatchFileTool("012", {
+      files: {
+        ...files,
+        async resolveToolTarget(input, spec) {
+          await finishResolution.promise;
+          return files.resolveToolTarget(input, spec);
+        },
+      },
+      canReadPreview: () => true,
+    });
+    /** @type {AbortController[]} */
+    const deadlines = [];
+    t.mock.method(AbortSignal, "timeout", () => {
+      const deadline = new AbortController();
+      deadlines.push(deadline);
+      return deadline.signal;
+    });
+
+    // when: time elapses while the path resolution is still pending.
+    const preview = tool.readPreview({
+      filePath,
+      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
+    });
+    for (const deadline of deadlines) deadline.abort();
+    finishResolution.resolve(undefined);
+
+    // then:
+    assert.deepEqual(await preview, ["original"]);
   });
 
   it("stores sparse original lines on execution, keyed by input", async () => {

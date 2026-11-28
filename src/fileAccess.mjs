@@ -15,7 +15,6 @@ import { isGitManaged, resolveRealPath } from "./toolInputValidator.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 const PROCESS_TIMEOUT_MS = 5 * 60 * 1000;
-const PATH_INSPECTION_TIMEOUT_MS = 10_000;
 const MAX_PATH_FACTS_BYTES = 64 * 1024;
 
 // Keep the input in an argv entry. Preserve trailing newlines in paths and
@@ -37,7 +36,10 @@ canonical=$(realpath -- "$ancestor" && printf .) || exit 1
 canonical=\${canonical%??}
 real_path=$canonical
 if [ -n "$suffix" ]; then
-  [ -d "$canonical" ] || exit 1
+  if [ ! -d "$canonical" ]; then
+    printf 'Not a directory: %s\\n' "$canonical" >&2
+    exit 1
+  fi
   real_path="\${canonical%/}$suffix"
 fi
 directory=$canonical
@@ -59,7 +61,7 @@ export const MEMORY_TARGET = { key: "memoryPath", within: AGENT_MEMORY_DIR };
 
 /**
  * @typedef {Object} FileAccess
- * @property {(input: Record<string, unknown>, spec: FileTargetSpec, signal?: AbortSignal) => Promise<FileTarget>} resolveToolTarget
+ * @property {(input: Record<string, unknown>, spec: FileTargetSpec) => Promise<FileTarget>} resolveToolTarget
  * @property {(target: FileTarget, canRead: FileReadPolicy, signal?: AbortSignal) => Promise<AuthorizedRead | undefined>} authorizeRead
  * @property {<T>(filePath: string, useStream: (stream: Readable) => Promise<T>) => Promise<T>} readStream
  * @property {(filePath: string, maxBytes?: number) => Promise<Buffer>} readFile
@@ -110,9 +112,8 @@ export function createFileAccess(sandbox, env) {
   /**
    * @param {Record<string, unknown>} input
    * @param {FileTargetSpec} spec
-   * @param {AbortSignal} [signal]
    */
-  async function resolveToolTarget(input, spec, signal) {
+  async function resolveToolTarget(input, spec) {
     let toolTargets = targetsBySpec.get(spec);
     if (!toolTargets) {
       toolTargets = new WeakMap();
@@ -132,7 +133,7 @@ export function createFileAccess(sandbox, env) {
 
     const target = (async () => {
       const resolved = sandboxBackend
-        ? await sandboxBackend.inspectPath(inputPath, signal)
+        ? await sandboxBackend.inspectPath(inputPath)
         : resolveLocalPath(inputPath);
       if (spec.within) {
         const directory = path.resolve(resolved.workingDir, spec.within);
@@ -287,7 +288,7 @@ function localFileAccess() {
 /**
  * @param {SandboxConfig} sandbox
  * @param {Record<string, string>} [env]
- * @returns {FileBackend & {inspectPath: (filePath: string, signal?: AbortSignal) => Promise<ResolvedToolPath>}}
+ * @returns {FileBackend & {inspectPath: (filePath: string) => Promise<ResolvedToolPath>}}
  */
 function sandboxFileAccess(sandbox, env) {
   /** @param {string} command @param {string[]} args @param {AbortSignal} [signal] */
@@ -414,15 +415,12 @@ function sandboxFileAccess(sandbox, env) {
   }
 
   return {
-    async inspectPath(filePath, signal) {
-      const deadline =
-        signal ?? AbortSignal.timeout(PATH_INSPECTION_TIMEOUT_MS);
+    async inspectPath(filePath) {
       const output = await readCommand(
         "sh",
         ["-c", INSPECT_SANDBOX_FILE, "plain-agent-inspect", filePath],
         (stream) => collectBytes(stream, MAX_PATH_FACTS_BYTES),
-        deadline,
-      ).finally(() => deadline.throwIfAborted());
+      );
       const fields = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
         .decode(output)
         .split("\0");
