@@ -3,7 +3,7 @@
  * @import { WriteFileInput } from './writeFile'
  */
 
-import { createFileAccess, FILE_TARGET } from "../fileAccess.mjs";
+import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
 
 /**
@@ -12,7 +12,7 @@ import { noThrow } from "../utils/noThrow.mjs";
  */
 export function createWriteFileTool(files = createFileAccess()) {
   return {
-    fileTarget: FILE_TARGET,
+    resolveFileTarget: createFileTargetResolver(files),
     def: {
       name: "write_file",
       description: "Write a file",

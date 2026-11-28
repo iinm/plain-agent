@@ -3,7 +3,7 @@
  * @import { PatchBlock, PatchFileInput, PatchOriginalLines } from './patchFile'
  */
 
-import { createFileAccess, FILE_TARGET } from "../fileAccess.mjs";
+import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
 import { diffLines } from "../utils/diffLines.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
@@ -31,17 +31,16 @@ export function createPatchFileTool(
   const snapshots = new Map();
   /** @type {WeakSet<PatchFileInput>} */
   const startedPatches = new WeakSet();
+  const resolveFileTarget = createFileTargetResolver(files);
 
   return {
-    fileTarget: FILE_TARGET,
+    resolveFileTarget,
     async readPreview(input) {
       if (typeof input.filePath !== "string" || !canReadPreview) {
         return undefined;
       }
 
-      const target = await noThrow(() =>
-        files.resolveToolTarget(input, FILE_TARGET),
-      );
+      const target = await noThrow(() => resolveFileTarget(input));
       if (target instanceof Error) return undefined;
 
       const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
@@ -126,8 +125,7 @@ content at beginning of file
         startedPatches.add(input);
         const capture = canReadPreview
           ? await noThrow(async () => {
-              const previewTarget =
-                target ?? (await files.resolveToolTarget(input, FILE_TARGET));
+              const previewTarget = target ?? (await resolveFileTarget(input));
               const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
               const authorized = await files.authorizeRead(
                 previewTarget,

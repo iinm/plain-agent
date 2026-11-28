@@ -1,10 +1,11 @@
-import type { FileTarget, FileTargetSpec } from "./fileAccess.mjs";
+import type { FileTarget, FileTargetPath } from "./fileAccess.mjs";
 import type { MessageContentToolUse } from "./model";
 
 export type Tool = {
   def: ToolDefinition;
   impl: ToolImplementation;
-  fileTarget?: FileTargetSpec;
+  /** Resolve the input path in the filesystem that this tool uses for I/O. */
+  resolveFileTarget?: (input: Record<string, unknown>) => Promise<FileTarget>;
   validateInput?: (input: Record<string, unknown>) => Error | undefined;
   maskApprovalInput?: (
     input: Record<string, unknown>,
@@ -80,7 +81,7 @@ export type ToolUseApproverConfig = {
   /** Resolve the declared file target using the same backend as execution. */
   resolveFileTarget?: (
     toolUse: MessageContentToolUse,
-  ) => Promise<FileTarget> | undefined;
+  ) => Promise<FileTargetPath> | undefined;
 
   /**
    * Mask the input before auto-approval checks.

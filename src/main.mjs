@@ -389,9 +389,9 @@ export async function main(argv = process.argv) {
     createReadImageTool(files),
     createWriteFileTool(files),
     patchFileTool,
-    createCompactContextTool(),
+    createCompactContextTool(files),
     createSwitchToSubagentTool(),
-    createSwitchToMainAgentTool(),
+    createSwitchToMainAgentTool(files),
   ];
 
   if (appConfig.tools?.tmux?.enabled) {
@@ -447,17 +447,16 @@ export async function main(argv = process.argv) {
     }
   }
 
-  const toolByName = new Map(builtinTools.map((tool) => [tool.def.name, tool]));
+  const tools = [...builtinTools, ...mcpTools];
+  const toolByName = new Map(tools.map((tool) => [tool.def.name, tool]));
 
   const toolUseApprover = createToolUseApprover({
     maxApprovals: appConfig.autoApproval?.maxApprovals || 50,
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],
     allowedPaths: appConfig.autoApproval?.allowedPaths ?? [],
-    resolveFileTarget: ({ toolName, input }) => {
-      const spec = toolByName.get(toolName)?.fileTarget;
-      return spec ? files.resolveToolTarget(input, spec) : undefined;
-    },
+    resolveFileTarget: ({ toolName, input }) =>
+      toolByName.get(toolName)?.resolveFileTarget?.(input),
     allowGitUnmanagedFiles:
       appConfig.autoApproval?.allowGitUnmanagedFiles ?? false,
     maskApprovalInput: (toolName, input) =>
@@ -508,7 +507,6 @@ export async function main(argv = process.argv) {
       : undefined;
 
   const agent = createAgent({
-    files,
     callModel: async (input) => {
       const output = await agentCallModel(input);
       if (!(output instanceof Error) && output.providerTokenUsage) {
@@ -517,7 +515,7 @@ export async function main(argv = process.argv) {
       return output;
     },
     prompt,
-    tools: [...builtinTools, ...mcpTools],
+    tools,
     toolUseApprover,
     agentRoles,
     sessionMetadata: {

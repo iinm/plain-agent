@@ -4,7 +4,7 @@
  */
 
 import readline from "node:readline";
-import { createFileAccess, FILE_TARGET } from "../fileAccess.mjs";
+import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
 import { imageMimeTypeFromPath } from "../utils/imageMimeType.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
@@ -17,7 +17,7 @@ const OUTPUT_MAX_LENGTH = 1024 * 8;
  */
 export function createReadFileTool(files = createFileAccess()) {
   return {
-    fileTarget: FILE_TARGET,
+    resolveFileTarget: createFileTargetResolver(files),
     def: {
       name: "read_file",
       description:

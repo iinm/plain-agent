@@ -5,7 +5,7 @@
  */
 
 import { AGENT_PROJECT_METADATA_DIR } from "./env.mjs";
-import { createFileAccess, MEMORY_TARGET } from "./fileAccess.mjs";
+import { readMemoryFile } from "./fileAccess.mjs";
 import { CLAUDE_CODE_COMPATIBILITY_NOTES } from "./prompt.mjs";
 import { switchToMainAgentToolName } from "./tools/switchToMainAgent.mjs";
 
@@ -20,13 +20,8 @@ import { switchToMainAgentToolName } from "./tools/switchToMainAgent.mjs";
  * Creates a manager for subagent lifecycle and state.
  * @param {Map<string, AgentRole>} agentRoles
  * @param {SubagentStateEventHandlers} handlers
- * @param {import("./fileAccess.mjs").FileAccess} [files]
  */
-export function createSubagentManager(
-  agentRoles,
-  handlers,
-  files = createFileAccess(),
-) {
+export function createSubagentManager(agentRoles, handlers) {
   /** @type {{name: string; goal: string; switchMessageIndex: number}[]} */
   const subagents = [];
   let subagentCount = 0;
@@ -139,14 +134,9 @@ export function createSubagentManager(
     }
 
     try {
-      const resolved =
-        target ?? (await files.resolveToolTarget(input, MEMORY_TARGET));
-      const memoryContent = (await files.readFile(resolved.realPath)).toString(
-        "utf8",
-      );
       return {
         success: true,
-        memoryContent: memoryContent,
+        memoryContent: await readMemoryFile(input, target),
       };
     } catch (error) {
       return {

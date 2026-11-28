@@ -1,6 +1,6 @@
 /**
  * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
- * @import { FileTarget } from "./fileAccess.mjs"
+ * @import { FileTargetPath } from "./fileAccess.mjs"
  * @import { ResolvedToolPath } from "./toolInputValidator.mjs"
  * @import { MessageContentToolUse } from './model'
  */
@@ -127,7 +127,7 @@ export function createToolUseApprover({
   /**
    * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
    * @param {boolean} consumeApproval
-   * @param {FileTarget} [fileTarget]
+   * @param {FileTargetPath} [fileTarget]
    * @returns {ToolUseDecision}
    */
   function decideAllow(toolUse, consumeApproval, fileTarget) {

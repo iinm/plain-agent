@@ -50,7 +50,11 @@ printf '%s\\000%s\\000%s\\000' "$working_dir" "$real_path" "$git_status"
 `;
 
 /** @typedef {{ key: "filePath" | "memoryPath", within?: string }} FileTargetSpec */
-/** @typedef {ResolvedToolPath & { inputPath: string }} FileTarget */
+/** @typedef {ResolvedToolPath & { inputPath: string }} FileTargetPath */
+/**
+ * A resolved target whose read uses the filesystem that supplied the path.
+ * @typedef {FileTargetPath & { readFile: () => Promise<Buffer> }} FileTarget
+ */
 
 /** @type {FileTargetSpec} */
 export const FILE_TARGET = { key: "filePath" };
@@ -83,6 +87,27 @@ export class FileSizeLimitError extends Error {
     super("File exceeds the read size limit");
     this.bytesRead = bytesRead;
   }
+}
+
+/**
+ * @param {FileAccess} files
+ * @param {FileTargetSpec} [spec]
+ * @returns {(input: Record<string, unknown>) => Promise<FileTarget>}
+ */
+export function createFileTargetResolver(files, spec = FILE_TARGET) {
+  return (input) => files.resolveToolTarget(input, spec);
+}
+
+/**
+ * Read a tool's resolved memory target, or resolve it locally for direct calls.
+ * @param {Record<string, unknown>} input
+ * @param {FileTarget} [target]
+ */
+export async function readMemoryFile(input, target) {
+  const file =
+    target ??
+    (await createFileAccess().resolveToolTarget(input, MEMORY_TARGET));
+  return (await file.readFile()).toString("utf8");
 }
 
 /**
@@ -146,7 +171,11 @@ export function createFileAccess(sandbox, env) {
           );
         }
       }
-      return { ...resolved, inputPath };
+      return {
+        ...resolved,
+        inputPath,
+        readFile: () => readFile(resolved.realPath),
+      };
     })();
 
     // An input object belongs to one tool call. Approval, preview and execution

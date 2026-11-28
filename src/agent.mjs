@@ -12,7 +12,6 @@
 
 import { createAgentLoop } from "./agentLoop.mjs";
 import { createStateManager } from "./agentState.mjs";
-import { createFileAccess } from "./fileAccess.mjs";
 import { SESSION_FORMAT_VERSION } from "./sessionStore.mjs";
 import { createSubagentManager } from "./subagent.mjs";
 import { createToolExecutor } from "./toolExecutor.mjs";
@@ -36,7 +35,6 @@ import { createAsyncQueue } from "./utils/createAsyncQueue.mjs";
  * @returns {Agent}
  */
 export function createAgent({
-  files = createFileAccess(),
   callModel,
   prompt,
   tools,
@@ -76,19 +74,15 @@ export function createAgent({
       }),
   });
 
-  const subagentManager = createSubagentManager(
-    agentRoles,
-    {
-      onSubagentSwitched: (subagent) => {
-        eventQueue.push({
-          timestamp: new Date(),
-          type: "subagent_switched",
-          subagent,
-        });
-      },
+  const subagentManager = createSubagentManager(agentRoles, {
+    onSubagentSwitched: (subagent) => {
+      eventQueue.push({
+        timestamp: new Date(),
+        type: "subagent_switched",
+        subagent,
+      });
     },
-    files,
-  );
+  });
 
   if (initialState) {
     subagentManager.restoreState(initialState.subagentState);
@@ -132,7 +126,7 @@ export function createAgent({
       );
     }
     const input = /** @type {CompactContextInput} */ (rawInput);
-    return await readMemoryForCompaction(input, files, target);
+    return await readMemoryForCompaction(input, target);
   };
 
   /** @type {Map<string, Tool>} */
@@ -154,7 +148,6 @@ export function createAgent({
   const toolDefs = tools.map(({ def }) => def);
 
   const toolExecutor = createToolExecutor(toolByName, {
-    files,
     exclusiveToolNames: [switchToSubagentToolName, switchToMainAgentToolName],
   });
 

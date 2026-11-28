@@ -3,7 +3,6 @@
  * @import { Tool } from "./tool"
  */
 
-import { createFileAccess } from "./fileAccess.mjs";
 import { noThrow } from "./utils/noThrow.mjs";
 
 /**
@@ -13,7 +12,6 @@ import { noThrow } from "./utils/noThrow.mjs";
 /**
  * @typedef {Object} ToolExecutorOptions
  * @property {string[]} [exclusiveToolNames] - Tool names that must be called exclusively
- * @property {import("./fileAccess.mjs").FileAccess} [files]
  */
 
 /**
@@ -22,7 +20,7 @@ import { noThrow } from "./utils/noThrow.mjs";
  * @param {ToolExecutorOptions} [options] - Configuration options
  */
 export function createToolExecutor(toolByName, options = {}) {
-  const { exclusiveToolNames = [], files = createFileAccess() } = options;
+  const { exclusiveToolNames = [] } = options;
 
   /**
    * @param {string} text
@@ -232,10 +230,9 @@ export function createToolExecutor(toolByName, options = {}) {
     }
 
     const { input } = toolUse;
-    const spec = tool.fileTarget;
-    const result = spec
+    const result = tool.resolveFileTarget
       ? await noThrow(async () =>
-          tool.impl(input, await files.resolveToolTarget(input, spec)),
+          tool.impl(input, await tool.resolveFileTarget?.(input)),
         )
       : await tool.impl(input);
     if (result instanceof Error) {

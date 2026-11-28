@@ -11,6 +11,7 @@ import {
   createCompactContextTool,
   readMemoryForCompaction,
 } from "./compactContext.mjs";
+import { createSwitchToMainAgentTool } from "./switchToMainAgent.mjs";
 
 describe("compactContextTool", () => {
   it("exposes the expected tool definition", () => {
@@ -75,7 +76,7 @@ describe("readMemoryForCompaction", () => {
     assert.match(text, /# Task\n\nProgress/);
   });
 
-  it("uses the sandbox memory directory for compaction and subagent reports", async () => {
+  it("reads compaction and report targets from the filesystem selected by each tool", async () => {
     // given:
     const sandboxDir = await fs.mkdtemp(
       path.join(os.tmpdir(), "plain-agent-memory-"),
@@ -83,15 +84,22 @@ describe("readMemoryForCompaction", () => {
     cleanups.push(() => fs.rm(sandboxDir, { recursive: true, force: true }));
     const files = createFileAccess({
       command: "sh",
-      args: ["-c", 'cd "$1" && shift && exec "$@"', "test-wrapper", sandboxDir],
+      args: [
+        "-c",
+        'cd "$1" || exit 1; shift; if [ "$1" = cat ]; then echo read >> read.log; fi; exec "$@"',
+        "test-wrapper",
+        sandboxDir,
+      ],
     });
-    const manager = createSubagentManager(
-      new Map(),
-      {
-        onSubagentSwitched: () => {},
-      },
-      files,
-    );
+    const resolveCompactionTarget =
+      createCompactContextTool(files).resolveFileTarget;
+    const resolveReportTarget =
+      createSwitchToMainAgentTool(files).resolveFileTarget;
+    assert.ok(resolveCompactionTarget);
+    assert.ok(resolveReportTarget);
+    const manager = createSubagentManager(new Map(), {
+      onSubagentSwitched: () => {},
+    });
     assert.equal(
       manager.switchToSubagent("custom:test", "test", 0).success,
       true,
@@ -108,18 +116,16 @@ describe("readMemoryForCompaction", () => {
     await fs.symlink(outside, path.join(sandboxDir, outsideLink));
 
     // when:
+    const compactionInput = { memoryPath, reason: "test" };
     const compacted = await readMemoryForCompaction(
-      { memoryPath, reason: "test" },
-      files,
+      compactionInput,
+      await resolveCompactionTarget(compactionInput),
     );
-    const report = await manager.switchToMainAgent({ memoryPath });
-    const rejectedCompaction = await readMemoryForCompaction(
-      { memoryPath: outsideLink, reason: "test" },
-      files,
+    const reportInput = { memoryPath };
+    const report = await manager.switchToMainAgent(
+      reportInput,
+      await resolveReportTarget(reportInput),
     );
-    const rejectedReport = await manager.switchToMainAgent({
-      memoryPath: outsideLink,
-    });
 
     // then:
     assert.match(String(compacted), /Sandbox report/);
@@ -127,10 +133,16 @@ describe("readMemoryForCompaction", () => {
       success: true,
       memoryContent: "Sandbox report",
     });
-    assert.ok(rejectedCompaction instanceof Error);
-    assert.match(rejectedCompaction.message, /Access denied/);
-    assert.ok(!rejectedReport.success);
-    assert.match(rejectedReport.error ?? "", /Access denied/);
+    assert.equal(
+      await fs.readFile(path.join(sandboxDir, "read.log"), "utf8"),
+      "read\nread\n",
+    );
+    const outsideInput = { memoryPath: outsideLink };
+    await assert.rejects(
+      resolveCompactionTarget(outsideInput),
+      /Access denied/,
+    );
+    await assert.rejects(resolveReportTarget(outsideInput), /Access denied/);
   });
 
   it("rejects absolute paths outside of the memory directory", async () => {

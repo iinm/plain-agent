@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { createFileAccess, FILE_TARGET } from "./fileAccess.mjs";
+import { createFileAccess, createFileTargetResolver } from "./fileAccess.mjs";
 import { createToolExecutor } from "./toolExecutor.mjs";
 
 /**
@@ -55,20 +55,19 @@ const textAt = (toolResult, partIndex) => {
 it("passes the prepared file target and original input to execution", async () => {
   // given:
   const files = createFileAccess();
+  const resolveFileTarget = createFileTargetResolver(files);
   const call = createToolUse("read", { filePath: "README.md" });
-  const prepared = await files.resolveToolTarget(call.input, FILE_TARGET);
+  const prepared = await resolveFileTarget(call.input);
   const tool = createTool({
     name: "read",
-    fileTarget: FILE_TARGET,
+    resolveFileTarget,
     impl: async (input, target) => {
       assert.equal(input, call.input);
       assert.equal(target, prepared);
       return "read";
     },
   });
-  const executor = createToolExecutor(new Map([[tool.def.name, tool]]), {
-    files,
-  });
+  const executor = createExecutor([tool]);
 
   // when:
   const result = await executor.executeBatch([call]);

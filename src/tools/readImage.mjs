@@ -5,7 +5,7 @@
 
 import {
   createFileAccess,
-  FILE_TARGET,
+  createFileTargetResolver,
   FileSizeLimitError,
 } from "../fileAccess.mjs";
 import { formatBytes } from "../utils/formatBytes.mjs";
@@ -23,7 +23,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
  */
 export function createReadImageTool(files = createFileAccess()) {
   return {
-    fileTarget: FILE_TARGET,
+    resolveFileTarget: createFileTargetResolver(files),
     def: {
       name: "read_image",
       description:

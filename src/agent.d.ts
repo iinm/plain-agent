@@ -84,7 +84,6 @@ export type AgentEvent = { timestamp: Date } & (
 export type AgentEventSink = (event: AgentEvent) => void;
 
 export type AgentConfig = {
-  files?: import("./fileAccess.mjs").FileAccess;
   callModel: CallModel;
   prompt: string;
   tools: Tool[];
