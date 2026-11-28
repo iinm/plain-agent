@@ -214,17 +214,22 @@ export function createAgentLoop({
       // Consume auto-approvals in request order, including sandbox checks.
       /** @type {ToolUseCheckResult[]} */
       const decisions = [];
+      /** @type {"deny" | "error" | undefined} */
+      let blockedBy;
       for (const toolUse of toolUseParts) {
         const decision = await toolUseApprover.isAllowedToolUse(toolUse);
         decisions.push(decision);
-        if (decision.action === "error") break;
+        if (decision.action === "deny" || decision.action === "error") {
+          blockedBy = decision.action;
+          break;
+        }
       }
 
-      const hasFileTargetError = decisions.some((d) => d.action === "error");
-      if (hasFileTargetError || decisions.some((d) => d.action === "deny")) {
-        const skippedMessage = hasFileTargetError
-          ? "Tool call skipped because another call's file target could not be resolved"
-          : "Tool call rejected due to other denied tool calls";
+      if (blockedBy) {
+        const skippedMessage =
+          blockedBy === "error"
+            ? "Tool call skipped because another call's file target could not be resolved"
+            : "Tool call skipped because another call in the batch was denied";
         const toolResults = toolUseParts.map((toolUse, index) => {
           const decision = decisions.at(index);
           if (decision?.action === "error") {

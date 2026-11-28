@@ -469,6 +469,62 @@ describe("auto-approval", () => {
     await assert.rejects(fs.access(siblingPath), { code: "ENOENT" });
   });
 
+  it("skips sandbox path inspection for calls after a denial", async () => {
+    // given: a wrapper that records every invocation, including path inspection.
+    const configPath = path.join(workDir, ".plain-agent", "config.json");
+    const originalConfig = await fs.readFile(configPath, "utf8");
+    cleanups.push(() => fs.writeFile(configPath, originalConfig));
+    const marker = path.join(workDir, "sandbox-started");
+    cleanups.push(() => fs.rm(marker, { force: true }));
+    const config = JSON.parse(originalConfig);
+    config.sandbox = {
+      command: "sh",
+      args: ["-c", 'touch "$1" && shift && exec "$@"', "test-wrapper", marker],
+    };
+    await fs.writeFile(configPath, JSON.stringify(config));
+
+    let calls = 0;
+    let toolResults = "";
+    respondWith = (body) => {
+      if (calls++ > 0) {
+        toolResults = body;
+        return sseTextResponse("batch-denied");
+      }
+      return sseToolCallsResponse([
+        {
+          toolCallId: "denied-find",
+          toolName: "exec_command",
+          args: { command: "find" },
+        },
+        {
+          toolCallId: "skipped-read",
+          toolName: "read_file",
+          args: { filePath: "notes.txt" },
+        },
+      ]);
+    };
+
+    const { proc, output } = spawnAgent(workDir);
+    cleanups.push(() => closeAndWaitForExit(proc));
+
+    // when:
+    await waitForCliReady(proc, output);
+    proc.stdin.write("find and read the notes\n");
+    await waitForOutput(output, /batch-denied/, 4000);
+
+    // then:
+    assert.doesNotMatch(stripVTControlCharacters(output.join("")), /Approve/);
+    assert.match(
+      toolResults,
+      /"tool_call_id":"denied-find","content":"Tool call rejected\. Use fd instead/,
+    );
+    assert.match(
+      toolResults,
+      /"tool_call_id":"skipped-read","content":"Tool call skipped because another call in the batch was denied"/,
+    );
+    await assert.rejects(fs.access(marker), { code: "ENOENT" });
+  });
+
   it("shows approval reasons and resolved symlink paths above the batch prompt", async () => {
     // given:
     const outside = await fs.mkdtemp(
