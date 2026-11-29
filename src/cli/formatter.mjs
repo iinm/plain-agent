@@ -298,7 +298,9 @@ export function formatToolResult(toolResult) {
   for (const part of content) {
     switch (part.type) {
       case "text":
-        contentStringParts.push(escapeTerminalText(part.text));
+        contentStringParts.push(
+          escapeTerminalText(part.text, { preserveTabs: true }),
+        );
         break;
       case "image":
         contentStringParts.push(

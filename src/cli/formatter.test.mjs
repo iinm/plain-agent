@@ -818,6 +818,35 @@ describe("formatToolUse (read_file)", () => {
   });
 });
 
+describe("formatToolResult (command output)", () => {
+  for (const toolName of ["exec_command", "tmux_command"]) {
+    it(`preserves tabs in ${toolName} stdout and stderr while escaping other controls`, () => {
+      // given:
+      const toolResult = /** @type {MessageContentToolResult} */ ({
+        type: "tool_result",
+        toolUseId: "e1",
+        toolName,
+        content: [
+          {
+            type: "text",
+            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\nwarn\t${ESC}[K\n</stderr>`,
+          },
+        ],
+        isError: false,
+      });
+
+      // when:
+      const output = formatToolResult(toolResult);
+
+      // then:
+      assert.equal(
+        stripAnsi(output),
+        "<stdout>\nname\tvalue\\u000d\n</stdout>\n\n<stderr>\nwarn\t\\u001b[K\n</stderr>",
+      );
+    });
+  }
+});
+
 describe("formatToolResult (read_file)", () => {
   /** @type {string | undefined} */
   let prevForceColor;
