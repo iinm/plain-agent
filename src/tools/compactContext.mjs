@@ -3,15 +3,21 @@
  * @import { CompactContextInput } from './compactContext'
  */
 
-import fs from "node:fs/promises";
-import path from "node:path";
-import { AGENT_MEMORY_DIR } from "../env.mjs";
+import {
+  createFileAccess,
+  createFileTargetResolver,
+  MEMORY_TARGET,
+  readMemoryFile,
+} from "../fileAccess.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
 
 export const compactContextToolName = "compact_context";
 
-/** @returns {Tool} */
-export function createCompactContextTool() {
+/**
+ * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @returns {Tool}
+ */
+export function createCompactContextTool(files = createFileAccess()) {
   /** @type {ToolImplementation} */
   let impl = async () => {
     throw new Error("Not implemented");
@@ -19,6 +25,7 @@ export function createCompactContextTool() {
 
   /** @type {Tool} */
   const tool = {
+    resolveFileTarget: createFileTargetResolver(files, MEMORY_TARGET),
     def: {
       name: compactContextToolName,
       description:
@@ -57,22 +64,12 @@ export function createCompactContextTool() {
  * Read a memory file and return the compact_context tool result string.
  * Validates that the memoryPath is within the project memory directory.
  * @param {CompactContextInput} input
+ * @param {import("../fileAccess.mjs").FileTarget} [target]
  * @returns {Promise<string | Error>}
  */
-export async function readMemoryForCompaction(input) {
+export async function readMemoryForCompaction(input, target) {
   return await noThrow(async () => {
-    const absolutePath = path.resolve(input.memoryPath);
-    const memoryDir = path.resolve(AGENT_MEMORY_DIR);
-    const relativePath = path.relative(memoryDir, absolutePath);
-    if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
-      return new Error(
-        `Access denied: memoryPath must be within ${AGENT_MEMORY_DIR}`,
-      );
-    }
-
-    const memoryContent = await fs.readFile(absolutePath, {
-      encoding: "utf-8",
-    });
+    const memoryContent = await readMemoryFile(input, target);
 
     return [
       "Context compacted. Prior conversation has been discarded.",

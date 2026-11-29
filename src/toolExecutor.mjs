@@ -3,6 +3,8 @@
  * @import { Tool } from "./tool"
  */
 
+import { noThrow } from "./utils/noThrow.mjs";
+
 /**
  * @typedef {ReturnType<typeof createToolExecutor>} ToolExecutor
  */
@@ -33,6 +35,19 @@ export function createToolExecutor(toolByName, options = {}) {
     }
     return masked;
   };
+
+  /**
+   * @param {MessageContentToolUse} toolUse
+   * @param {string} message
+   * @returns {MessageContentToolResult}
+   */
+  const createErrorResult = (toolUse, message) => ({
+    type: "tool_result",
+    toolUseId: toolUse.toolUseId,
+    toolName: toolUse.toolName,
+    content: [{ type: "text", text: maskSecrets(message) }],
+    isError: true,
+  });
 
   /**
    * @typedef {ValidationSuccess | ValidationFailure} ValidationResult
@@ -214,15 +229,14 @@ export function createToolExecutor(toolByName, options = {}) {
       };
     }
 
-    const result = await tool.impl(toolUse.input);
+    const { input } = toolUse;
+    const result = tool.resolveFileTarget
+      ? await noThrow(async () =>
+          tool.impl(input, await tool.resolveFileTarget?.(input)),
+        )
+      : await tool.impl(input);
     if (result instanceof Error) {
-      return {
-        type: "tool_result",
-        toolUseId: toolUse.toolUseId,
-        toolName: toolUse.toolName,
-        content: [{ type: "text", text: maskSecrets(result.message) }],
-        isError: true,
-      };
+      return createErrorResult(toolUse, result.message);
     }
 
     if (typeof result === "string") {
@@ -250,6 +264,7 @@ export function createToolExecutor(toolByName, options = {}) {
   };
 
   return {
+    createErrorResult,
     executeBatch,
     validateBatch,
   };

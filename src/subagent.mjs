@@ -4,9 +4,8 @@
  * @import { AgentRole } from "./context/loadAgentRoles.mjs"
  */
 
-import fs from "node:fs/promises";
-import path from "node:path";
 import { AGENT_PROJECT_METADATA_DIR } from "./env.mjs";
+import { readMemoryFile } from "./fileAccess.mjs";
 import { CLAUDE_CODE_COMPATIBILITY_NOTES } from "./prompt.mjs";
 import { switchToMainAgentToolName } from "./tools/switchToMainAgent.mjs";
 
@@ -122,10 +121,11 @@ export function createSubagentManager(agentRoles, handlers) {
 
   /**
    * Switch back to the main agent role and read the memory file.
-   * @param {string} memoryPath
+   * @param {SwitchToMainAgentInput} input
+   * @param {import("./fileAccess.mjs").FileTarget} [target]
    * @returns {Promise<SwitchToMainAgentResult>}
    */
-  async function switchToMainAgent(memoryPath) {
+  async function switchToMainAgent(input, target) {
     if (subagents.length === 0) {
       return {
         success: false,
@@ -133,23 +133,10 @@ export function createSubagentManager(agentRoles, handlers) {
       };
     }
 
-    const absolutePath = path.resolve(memoryPath);
-    const memoryDir = path.resolve(AGENT_PROJECT_METADATA_DIR, "memory");
-    const relativePath = path.relative(memoryDir, absolutePath);
-    if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
-      return {
-        success: false,
-        error: `Access denied: memoryPath must be within ${AGENT_PROJECT_METADATA_DIR}/memory`,
-      };
-    }
-
     try {
-      const memoryContent = await fs.readFile(absolutePath, {
-        encoding: "utf-8",
-      });
       return {
         success: true,
-        memoryContent: memoryContent,
+        memoryContent: await readMemoryFile(input, target),
       };
     } catch (error) {
       return {

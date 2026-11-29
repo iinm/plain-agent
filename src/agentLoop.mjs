@@ -2,7 +2,7 @@
  * @import { AgentEventSink, AgentBudgetConfig, ToolApprovalDecision } from "./agent"
  * @import { StateManager } from "./agentState.mjs"
  * @import { CallModel, MessageContentText, MessageContentImage, MessageContentToolResult, PartialMessageContent, MessageContentToolUse, ProviderTokenUsage } from "./model"
- * @import { ToolDefinition, ToolUseApprover } from "./tool"
+ * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs";
  * @import { SubagentManager } from "./subagent.mjs"
  */
@@ -62,13 +62,14 @@ export function createAgentLoop({
   /**
    * Reset per-turn signals, apply a state mutation, then run the turn loop.
    * @param {() => void | Promise<void>} mutate
+   * @param {boolean} [continueTurn]
    * @returns {Promise<void>}
    */
-  async function runTurn(mutate) {
+  async function runTurn(mutate, continueTurn = true) {
     pauseSignal.reset();
     toolUseApprover.resetApprovalCount();
     await mutate();
-    await runTurnLoop();
+    if (continueTurn) await runTurnLoop();
     emitEvent({ timestamp: new Date(), type: "turn_end" });
   }
 
@@ -89,11 +90,13 @@ export function createAgentLoop({
    * @returns {Promise<void>}
    */
   async function respondToToolApproval(decision) {
-    await runTurn(() =>
-      applyToolApprovalDecision(
-        { stateManager, toolExecutor, subagentManager },
-        decision,
-      ),
+    await runTurn(
+      () =>
+        applyToolApprovalDecision(
+          { stateManager, toolExecutor, subagentManager },
+          decision,
+        ),
+      decision.action === "allow" || !decision.stop,
     );
   }
 
@@ -208,26 +211,44 @@ export function createAgentLoop({
         continue;
       }
 
-      // Approve tool use
-      const decisions = toolUseParts.map(toolUseApprover.isAllowedToolUse);
+      // Consume auto-approvals in request order, including sandbox checks.
+      /** @type {ToolUseCheckResult[]} */
+      const decisions = [];
+      /** @type {"deny" | "path_resolution_error" | undefined} */
+      let blockedBy;
+      for (const toolUse of toolUseParts) {
+        const decision = await toolUseApprover.isAllowedToolUse(toolUse);
+        decisions.push(decision);
+        if (
+          decision.action === "deny" ||
+          decision.action === "path_resolution_error"
+        ) {
+          blockedBy = decision.action;
+          break;
+        }
+      }
 
-      const hasDeniedToolUse = decisions.some((d) => d.action === "deny");
-      if (hasDeniedToolUse) {
-        /** @type {MessageContentToolResult[]} */
+      if (blockedBy) {
+        const skippedMessage =
+          blockedBy === "path_resolution_error"
+            ? "Skipped because a file path could not be resolved for another tool call in the same batch."
+            : "Tool call skipped because another call in the batch was denied";
         const toolResults = toolUseParts.map((toolUse, index) => {
-          const decision = decisions[index];
-          const rejectionMessage =
-            decision.action === "deny"
-              ? `Tool call rejected. ${decision.reason || ""}`.trim()
-              : "Tool call rejected due to other denied tool calls";
+          const decision = decisions.at(index);
+          if (decision?.action === "path_resolution_error") {
+            return toolExecutor.createErrorResult(
+              toolUse,
+              `Could not resolve file path: ${decision.reason}`,
+            );
+          }
+          if (decision?.action === "deny") {
+            return toolExecutor.createErrorResult(
+              toolUse,
+              `Tool call rejected. ${decision.reason || ""}`.trim(),
+            );
+          }
 
-          return {
-            type: "tool_result",
-            toolUseId: toolUse.toolUseId,
-            toolName: toolUse.toolName,
-            content: [{ type: "text", text: rejectionMessage }],
-            isError: true,
-          };
+          return toolExecutor.createErrorResult(toolUse, skippedMessage);
         });
         stateManager.appendMessages([{ role: "user", content: toolResults }]);
         continue;
