@@ -148,11 +148,11 @@ describe("formatToolUse", () => {
     }
   });
 
-  it("marks each write content line without extra spaces and escapes controls", async () => {
+  it("preserves write content lines without adding prefixes and escapes controls", async () => {
     // given:
     const input = {
       filePath: `notes${ESC}[2J\nnext.txt`,
-      content: `first\n\n\tsecond\r${ESC}[K\u202e\nTool use:`,
+      content: `first\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
     };
 
     // when:
@@ -170,10 +170,10 @@ describe("formatToolUse", () => {
         "write_file",
         'filePath: "notes\\u001b[2J\\nnext.txt"',
         "content:",
-        "|first",
-        "|",
-        "|\tsecond\\u000d\\u001b[K\\u202e",
-        "|Tool use:",
+        "first",
+        "",
+        "\tsecond\\u000d\\u001b[K\\u202e",
+        "| literal pipe",
       ].join("\n"),
     );
   });
@@ -681,7 +681,7 @@ describe("formatToolUse (patch_file)", () => {
     // given:
     const patch = [
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
-      "first new",
+      "| first new",
       `\tsecond new${ESC}[K`,
     ].join("\n");
 
@@ -700,9 +700,9 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "does/not/exist.mjs"',
         "patch:",
-        `|REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
-        "|first new",
-        "|\tsecond new\\u001b[K",
+        `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
+        "| first new",
+        "\tsecond new\\u001b[K",
       ].join("\n"),
     );
   });
@@ -726,8 +726,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "|REPLACE abc 1-1",
-        "|new",
+        "REPLACE abc 1-1",
+        "new",
       ].join("\n"),
     );
   });
@@ -751,8 +751,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "|plain text",
-        "|with no markers",
+        "plain text",
+        "with no markers",
       ].join("\n"),
     );
   });
@@ -867,8 +867,8 @@ describe("printMessage", () => {
           "patch_file",
           'path: "slow.txt"',
           "patch:",
-          `|${header}`,
-          "|slow change",
+          header,
+          "slow change",
         ].join("\n"),
         "\nTool use:",
         [

@@ -182,7 +182,7 @@ describe("auto-approval", () => {
     // then:
     const rendered = stripVTControlCharacters(output.join(""));
     assert.ok(rendered.includes(`\n- ${visible}`), rendered);
-    assert.ok(rendered.includes("\n|replacement 1"), rendered);
+    assert.match(rendered, /^replacement 1\r?$/m);
     assert.ok(!rendered.includes(hidden), rendered);
   });
 
@@ -315,7 +315,7 @@ describe("auto-approval", () => {
     const rendered = stripVTControlCharacters(output.join(""));
     assert.ok(rendered.includes(`\n- ${source}`), rendered);
     assert.ok(!rendered.includes(hostSource), rendered);
-    assert.ok(rendered.includes("\n|replace sandbox-ignored line"), rendered);
+    assert.match(rendered, /^replace sandbox-ignored line\r?$/m);
     assert.ok(!rendered.includes(ignoredSource), rendered);
     assert.doesNotMatch(
       rendered,
@@ -406,7 +406,7 @@ describe("auto-approval", () => {
       text,
       /Warning: Patch diff timed out; showing the submitted patch only\./,
     );
-    assert.match(text, /^\|after the patch\r?$/m);
+    assert.match(text, /^after the patch\r?$/m);
     assert.doesNotMatch(text, /Approve 1 tool call/);
     assert.equal(
       await fs.readFile(path.join(workDir, filePath), "utf8"),

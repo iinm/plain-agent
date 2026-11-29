@@ -160,11 +160,9 @@ export async function formatToolUse(toolUse, options = {}) {
       title,
       `filePath: ${formatToolPath(writeFileInput.filePath)}`,
       "content:",
-      prefixPreviewLines(
-        escapeTerminalText(String(writeFileInput.content), {
-          preserveTabs: true,
-        }),
-      ),
+      escapeTerminalText(String(writeFileInput.content), {
+        preserveTabs: true,
+      }),
     ].join("\n");
   }
 
@@ -930,11 +928,6 @@ function formatToolPath(filePath) {
   return escapeTerminalControls(JSON.stringify(filePath));
 }
 
-/** @param {string} text */
-function prefixPreviewLines(text) {
-  return text ? `|${text.replaceAll("\n", "\n|")}` : text;
-}
-
 /**
  * Render a diff when authorized original lines are available.
  *
@@ -947,7 +940,7 @@ async function renderPatch(input, readPatchPreview) {
   if (!patch) {
     return "";
   }
-  const fallback = prefixPreviewLines(highlightPatchPlain(patch));
+  const fallback = highlightPatchPlain(patch);
 
   const nonce = extractPatchNonce(patch);
   if (!nonce) {
