@@ -143,17 +143,58 @@ it("uses one wrapper call for each prepared read and write", async (t) => {
   await assert.rejects(files.readFile(parent, 100), /Expected a regular file/);
 });
 
+it("rejects a FIFO without waiting for a writer in read_file", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  // given: a FIFO with no writer.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "plain-fifo-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "pipe.txt");
+  execFileSync("mkfifo", [filePath]);
+
+  await t.test("local", () => {
+    const readFileModule = new URL("./tools/readFile.mjs", import.meta.url);
+
+    // when/then: isolate the read so a blocked open cannot stall the test runner.
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
+import assert from "node:assert/strict";
+import { readFileTool } from ${JSON.stringify(readFileModule.href)};
+const result = await readFileTool.impl({ filePath: process.argv[1], limit: 1 });
+assert.ok(result instanceof Error);
+assert.match(result.message, /Expected a regular file/);
+`,
+        filePath,
+      ],
+      { timeout: 3000 },
+    );
+  });
+
+  await t.test("sandbox", async (sandboxTest) => {
+    // given: a sandbox wrapper with a shortened timeout if the read blocks.
+    shortenSandboxTimeout(sandboxTest, 1000);
+    const files = createFileAccess({ command: "env" });
+
+    // when:
+    const result = await createReadFileTool(files).impl({ filePath, limit: 1 });
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /Expected a regular file/);
+  });
+});
+
 it("returns a read_file error when the sandbox times out before yielding a line", async (t) => {
   // given: the wrapper stays open without sending file data.
   const files = createFileAccess({
     command: process.execPath,
     args: ["-e", "setInterval(() => {}, 1000)", "--"],
   });
-  const schedule = globalThis.setTimeout;
-  /** @type {(...args: Parameters<typeof globalThis.setTimeout>) => ReturnType<typeof globalThis.setTimeout>} */
-  const scheduleOperation = (callback, delay, ...args) =>
-    schedule(callback, delay === 300_000 ? 75 : delay, ...args);
-  t.mock.method(globalThis, "setTimeout", scheduleOperation);
+  shortenSandboxTimeout(t, 75);
 
   // when:
   const result = await createReadFileTool(files).impl({
@@ -164,3 +205,12 @@ it("returns a read_file error when the sandbox times out before yielding a line"
   assert.ok(result instanceof Error);
   assert.match(result.message, /timed out/i);
 });
+
+/** @param {import("node:test").TestContext} t @param {number} timeout */
+function shortenSandboxTimeout(t, timeout) {
+  const schedule = globalThis.setTimeout;
+  /** @type {(...args: Parameters<typeof globalThis.setTimeout>) => ReturnType<typeof globalThis.setTimeout>} */
+  const scheduleOperation = (callback, delay, ...args) =>
+    schedule(callback, delay === 300_000 ? timeout : delay, ...args);
+  t.mock.method(globalThis, "setTimeout", scheduleOperation);
+}

@@ -330,12 +330,19 @@ describe("auto-approval", () => {
     await waitForOutput(output, /file-operations-done/, 4000);
 
     // then: operations used the sandbox view, including failures.
-    assert.match(toolResults, /sandbox read/);
+    assert.ok(
+      toolResults.includes(
+        `"tool_call_id":"read","content":"1:${lineHash("sandbox read")}|sandbox read"`,
+      ),
+    );
     assert.match(
       toolResults,
       /"tool_call_id":"ignored-read","content":"1:[0-9a-f]+[|]/,
     );
-    assert.match(toolResults, /Sandbox file operation \(cat\) failed/);
+    assert.match(
+      toolResults,
+      /"tool_call_id":"outside","content":"[^"]*Expected a regular file:/,
+    );
     assert.ok(!toolResults.includes("host-only contents"));
     assert.ok(toolResults.includes(image.toString("base64")));
     assert.equal(
