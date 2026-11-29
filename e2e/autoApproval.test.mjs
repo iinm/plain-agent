@@ -182,7 +182,7 @@ describe("auto-approval", () => {
     // then:
     const rendered = stripVTControlCharacters(output.join(""));
     assert.ok(rendered.includes(`\n- ${visible}`), rendered);
-    assert.ok(rendered.includes("\nreplacement 1"), rendered);
+    assert.ok(rendered.includes("\n|replacement 1"), rendered);
     assert.ok(!rendered.includes(hidden), rendered);
   });
 
@@ -315,7 +315,7 @@ describe("auto-approval", () => {
     const rendered = stripVTControlCharacters(output.join(""));
     assert.ok(rendered.includes(`\n- ${source}`), rendered);
     assert.ok(!rendered.includes(hostSource), rendered);
-    assert.ok(rendered.includes("replace sandbox-ignored line"), rendered);
+    assert.ok(rendered.includes("\n|replace sandbox-ignored line"), rendered);
     assert.ok(!rendered.includes(ignoredSource), rendered);
     assert.doesNotMatch(
       rendered,

@@ -432,6 +432,7 @@ export function startInteractiveSession({
             await printMessage(event.message, {
               execCommandTool,
               readPatchPreview,
+              memoryDisplay: event.memoryDisplay,
             });
           } catch (err) {
             if (err instanceof PatchPreviewTimeoutError) {

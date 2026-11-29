@@ -750,6 +750,8 @@ The agent can use the following tools:
 - **switch_to_main_agent**: Switch back to the main agent role and report the result. After reporting, the subagent's conversation history is removed from the context.
 - **compact_context**: Compact the conversation context by discarding earlier messages and reloading task state from a memory file. Use this when the context has grown large but the task is not yet complete. You can also invoke it with the `/compact` command.
 
+In interactive mode, `write_file` previews and `patch_file` previews without a diff mark each content line with `|`. Successful `compact_context` and `switch_to_main_agent` calls show the memory file path rather than its contents; the model still receives the contents.
+
 ## Prompts
 
 You can define reusable prompts in Markdown files.

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import {
   closeAndWaitForExit,
@@ -13,11 +15,12 @@ import {
   spawnAgent,
   sseTextResponse,
   sseToolCallResponse,
+  sseToolCallsResponse,
   waitForCliReady,
   waitForOutput,
 } from "./helpers.mjs";
 
-describe("auto-compact", () => {
+describe("context memory", () => {
   /** @type {(() => Promise<void>)[]} */
   const cleanups = [];
 
@@ -72,7 +75,7 @@ describe("auto-compact", () => {
 
     // given: project config with autoCompact.softLimit set very low
     const projectConfigDir = path.join(workDir, ".plain-agent");
-    await fs.mkdir(projectConfigDir, { recursive: true });
+    await fs.mkdir(path.join(projectConfigDir, "memory"), { recursive: true });
     await fs.writeFile(
       path.join(projectConfigDir, "config.json"),
       JSON.stringify({
@@ -98,6 +101,15 @@ describe("auto-compact", () => {
           },
         ],
         autoCompact: { softLimit: 1 },
+        autoApproval: {
+          patterns: [
+            {
+              toolName: "compact_context",
+              input: { reason: "test compaction display" },
+              action: "allow",
+            },
+          ],
+        },
       }),
     );
   });
@@ -172,5 +184,184 @@ describe("auto-compact", () => {
       2,
       `Expected exactly 2 compact prompt insertions, got ${insertions?.length}`,
     );
+  });
+
+  it("shows compaction failures and only the file path on success", async () => {
+    // given:
+    const memoryPath = ".plain-agent/memory/compaction.md";
+    const memoryText = "compaction-memory-marker";
+    await fs.writeFile(path.join(workDir, memoryPath), memoryText);
+    /** @type {string[]} */
+    const requests = [];
+    respondWith = (body) => {
+      requests.push(body);
+      if (requests.length <= 2) {
+        return sseToolCallResponse(
+          `compact-${requests.length}`,
+          "compact_context",
+          {
+            memoryPath:
+              requests.length === 1 ? `${memoryPath}.missing` : memoryPath,
+            reason: "test compaction display",
+          },
+        );
+      }
+      return sseTextResponse("resumed-after-compaction");
+    };
+    const { proc, output } = spawnAgent(workDir);
+    cleanups.push(() => closeAndWaitForExit(proc));
+
+    // when:
+    await waitForCliReady(proc, output);
+    proc.stdin.write("compact and resume\n");
+    await waitForOutput(output, /resumed-after-compaction/, 5000);
+
+    // then:
+    const displayed = output.join("");
+    assert.match(displayed, /ENOENT.*compaction\.md\.missing/);
+    assert.match(
+      displayed,
+      /Context compacted[^\r\n]*"\.plain-agent\/memory\/compaction\.md"/,
+    );
+    assert.ok(!displayed.includes(memoryText));
+    assert.ok(requests.at(-1)?.includes(memoryText));
+  });
+
+  it("reports unapplied memory loads and supports manual compaction", async () => {
+    // given:
+    const memoryPath = ".plain-agent/memory/manual.md";
+    const memoryText = "manual-compaction-marker";
+    await fs.writeFile(path.join(workDir, memoryPath), memoryText);
+    const prompt = "retain this until compaction is applied";
+    /** @type {string[]} */
+    const requests = [];
+    respondWith = (body) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return sseToolCallsResponse(
+          [`${memoryPath}.missing`, memoryPath].map((file, index) => ({
+            toolCallId: `batch-${index}`,
+            toolName: "compact_context",
+            args: { memoryPath: file, reason: "test compaction display" },
+          })),
+        );
+      }
+      if (requests.length === 2) {
+        return sseToolCallResponse("manual", "compact_context", {
+          memoryPath,
+          reason: "manual approval",
+        });
+      }
+      return sseTextResponse("resumed-after-manual-compaction");
+    };
+    const { proc, output } = spawnAgent(workDir);
+    cleanups.push(() => closeAndWaitForExit(proc));
+
+    // when:
+    await waitForCliReady(proc, output);
+    proc.stdin.write(`${prompt}\n`);
+    await waitForOutput(output, /Approve 1 tool call\?/, 5000);
+
+    // then:
+    const beforeApproval = output.join("");
+    assert.match(beforeApproval, /ENOENT.*manual\.md\.missing/);
+    assert.match(
+      beforeApproval,
+      /Memory loaded \(not used for compaction\)[^\r\n]*"\.plain-agent\/memory\/manual\.md"/,
+    );
+    assert.doesNotMatch(beforeApproval, /Context compacted/);
+    assert.ok(requests[1]?.includes(prompt));
+    assert.ok(requests[1]?.includes(memoryText));
+
+    // when:
+    proc.stdin.write("y\n");
+    await waitForOutput(output, /resumed-after-manual-compaction/, 5000);
+
+    // then:
+    const displayed = output.join("");
+    assert.match(
+      displayed,
+      /Context compacted[^\r\n]*"\.plain-agent\/memory\/manual\.md"/,
+    );
+    assert.ok(!displayed.includes(memoryText));
+    assert.ok(requests[2]?.includes(memoryText));
+    assert.ok(!requests[2]?.includes(prompt));
+  });
+
+  it("displays the subagent's memory path but sends the report to the model", async () => {
+    // given:
+    const memoryPath = ".plain-agent/memory/report.md";
+    const memoryText = "subagent-report-marker";
+    await fs.writeFile(path.join(workDir, memoryPath), memoryText);
+    /** @type {string[]} */
+    const requests = [];
+    respondWith = (body) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return sseToolCallResponse("start", "switch_to_subagent", {
+          name: "custom:reviewer",
+          goal: "review",
+        });
+      }
+      if (requests.length === 2) {
+        return sseToolCallResponse("report", "switch_to_main_agent", {
+          memoryPath,
+        });
+      }
+      return sseTextResponse("resumed-after-report");
+    };
+    const { proc, output } = spawnAgent(workDir);
+    cleanups.push(() => closeAndWaitForExit(proc));
+
+    // when:
+    await waitForCliReady(proc, output);
+    proc.stdin.write("start the review\n");
+    await waitForOutput(output, /resumed-after-report/, 5000);
+
+    // then:
+    const displayed = output.join("");
+    assert.match(
+      displayed,
+      /Subagent completed[^\r\n]*"\.plain-agent\/memory\/report\.md"/,
+    );
+    assert.ok(!displayed.includes(memoryText));
+    assert.ok(requests.at(-1)?.includes(memoryText));
+  });
+
+  it("keeps the original memory messages in batch JSONL", async () => {
+    // given:
+    const memoryPath = ".plain-agent/memory/batch.md";
+    const memoryText = "batch-memory-marker";
+    await fs.writeFile(path.join(workDir, memoryPath), memoryText);
+    respondWith = (body) =>
+      body.includes(memoryText)
+        ? sseTextResponse("resumed-in-batch")
+        : sseToolCallResponse("compact", "compact_context", {
+            memoryPath,
+            reason: "test compaction display",
+          });
+    const bin = fileURLToPath(new URL("../bin/plain", import.meta.url));
+
+    // when:
+    const { stdout } = await promisify(execFile)(
+      bin,
+      ["batch", "-c", ".plain-agent/config.json", "compact in batch"],
+      { cwd: workDir, env: minimalEnv(workDir), timeout: 5000 },
+    );
+
+    // then:
+    /** @type {{message?: import("../src/model").Message}[]} */
+    const events = stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.ok(
+      events.some(({ message }) =>
+        message?.content.some(
+          (part) => part.type === "text" && part.text.includes(memoryText),
+        ),
+      ),
+    );
+    assert.ok(events.every((event) => !("memoryDisplay" in event)));
   });
 });

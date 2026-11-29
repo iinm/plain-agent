@@ -40,6 +40,13 @@ export type Agent = {
   getActiveSubagent: () => { name: string } | undefined;
 };
 
+export type MemoryDisplay =
+  | { kind: "compaction" | "subagent_report"; memoryPath: string }
+  | {
+      kind: "compaction_results";
+      results: { toolUseId: string; memoryPath: string; applied: boolean }[];
+    };
+
 /**
  * Discriminated union of events emitted by the agent, distinguished by the
  * `type` field. Consumed via `Agent["start"]`.
@@ -53,7 +60,7 @@ export type AgentEvent = { timestamp: Date } & (
       workingDir: string;
       startTime: string;
     }
-  | { type: "message"; message: Message }
+  | { type: "message"; message: Message; memoryDisplay?: MemoryDisplay }
   | { type: "partial_message_content"; partialContent: PartialMessageContent }
   | { type: "error"; error: Error }
   | {

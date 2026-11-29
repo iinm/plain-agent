@@ -1,4 +1,5 @@
 /**
+ * @import { MemoryDisplay } from "./agent"
  * @import { Message } from "./model"
  */
 
@@ -8,7 +9,7 @@
 
 /**
  * @typedef {Object} StateEventHandlers
- * @property {(messages: Message[]) => void} onMessagesAppended
+ * @property {(message: Message, memoryDisplay?: MemoryDisplay) => void} onMessageAppended
  * @property {(messages: Message[]) => void} [onMessagesReplaced]
  */
 
@@ -28,10 +29,19 @@ export function createStateManager(initialMessages, handlers) {
     /** Get message at specific index (supports -1 for last) */
     getMessageAt: /** @param {number} index */ (index) => messages.at(index),
 
-    /** Append messages */
-    appendMessages: /** @param {Message[]} newMessages */ (newMessages) => {
+    /**
+     * @param {Message} message
+     * @param {MemoryDisplay} [memoryDisplay]
+     */
+    appendMessage: (message, memoryDisplay) => {
+      messages = [...messages, message];
+      handlers.onMessageAppended(message, memoryDisplay);
+    },
+
+    /** @param {Message[]} newMessages */
+    appendMessages: (newMessages) => {
       messages = [...messages, ...newMessages];
-      handlers.onMessagesAppended(newMessages);
+      for (const message of newMessages) handlers.onMessageAppended(message);
     },
 
     /** Replace all messages */
