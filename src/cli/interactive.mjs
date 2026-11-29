@@ -11,7 +11,6 @@ import readline from "node:readline";
 import { styleText } from "node:util";
 import { appendUsageRecord, buildUsageRecord } from "../metrics/usageStore.mjs";
 import { persistSessionEvent, sessionFileExists } from "../sessionStore.mjs";
-import { PatchPreviewTimeoutError } from "../tools/patchFile.mjs";
 import { notify } from "../utils/notify.mjs";
 import { createCommandHandler } from "./commands.mjs";
 import { createCompleter, SLASH_COMMANDS } from "./completer.mjs";
@@ -429,18 +428,12 @@ export function startInteractiveSession({
         case "message":
           patchPreviewTimedOut = false;
           try {
-            await printMessage(event.message, {
+            patchPreviewTimedOut = await printMessage(event.message, {
               execCommandTool,
               readPatchPreview,
               memoryDisplay: event.memoryDisplay,
             });
           } catch (err) {
-            if (err instanceof PatchPreviewTimeoutError) {
-              patchPreviewTimedOut = true;
-              console.error(styleText("red", err.message));
-              break;
-            }
-
             const message = err instanceof Error ? err.message : String(err);
             console.error(
               styleText("red", `Error rendering message: ${message}`),

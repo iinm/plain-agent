@@ -362,7 +362,7 @@ describe("auto-approval", () => {
     });
   });
 
-  it("cancels a pending patch when the sandbox diff times out", async () => {
+  it("shows the submitted patch and cancels approval when the sandbox diff times out", async () => {
     // given: a sandbox that resolves the target and stalls while reading it.
     const configPath = path.join(workDir, ".plain-agent", "config.json");
     const originalConfig = await fs.readFile(configPath, "utf8");
@@ -398,13 +398,16 @@ describe("auto-approval", () => {
     // when:
     await waitForCliReady(proc, output);
     proc.stdin.write("apply a patch\n");
-    await waitForOutput(output, /Cancelled the pending changes/, 14_000);
+    await waitForOutput(output, /Cancelled the pending changes/, 25_000);
 
     // then:
-    assert.doesNotMatch(
-      stripVTControlCharacters(output.join("")),
-      /Approve 1 tool call/,
+    const text = stripVTControlCharacters(output.join(""));
+    assert.match(
+      text,
+      /Warning: Patch diff timed out; showing the submitted patch only\./,
     );
+    assert.match(text, /^\|after the patch\r?$/m);
+    assert.doesNotMatch(text, /Approve 1 tool call/);
     assert.equal(
       await fs.readFile(path.join(workDir, filePath), "utf8"),
       `${source}\n`,

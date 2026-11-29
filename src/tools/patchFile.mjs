@@ -10,7 +10,7 @@ import { noThrow } from "../utils/noThrow.mjs";
 
 const MAX_PATCH_PREVIEW_BYTES = 64 * 1024;
 const MAX_PATCH_PREVIEW_SNAPSHOTS = 32;
-const PATCH_PREVIEW_TIMEOUT_MS = 10_000;
+const PATCH_PREVIEW_TIMEOUT_MS = 20_000;
 
 export class PatchPreviewTimeoutError extends Error {
   constructor() {

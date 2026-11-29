@@ -6,7 +6,10 @@ import fs from "node:fs/promises";
 import { after, afterEach, before, describe, it } from "node:test";
 import { styleText } from "node:util";
 import { createCostTracker } from "../metrics/costTracker.mjs";
-import { createPatchFileTool } from "../tools/patchFile.mjs";
+import {
+  createPatchFileTool,
+  PatchPreviewTimeoutError,
+} from "../tools/patchFile.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import {
   formatCommandArgs,
@@ -15,6 +18,7 @@ import {
   formatProviderTokenUsage,
   formatToolResult,
   formatToolUse,
+  printMessage,
 } from "./formatter.mjs";
 
 const ESC = String.fromCharCode(27);
@@ -814,6 +818,68 @@ describe("formatToolUse (read_file)", () => {
       ["read_file", 'filePath: "src/app.mjs"', "offset: 10", "limit: 50"].join(
         "\n",
       ),
+    );
+  });
+});
+
+describe("printMessage", () => {
+  it("prints the submitted patch on timeout alongside the other tool previews", async (t) => {
+    // given:
+    const log = t.mock.method(console, "log", () => {});
+    const hash = lineHash("original");
+    const header = `REPLACE abc 1:${hash}-1:${hash}`;
+
+    // when:
+    const patchPreviewTimedOut = await printMessage(
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            toolUseId: "slow",
+            toolName: "patch_file",
+            input: { filePath: "slow.txt", patch: `${header}\nslow change` },
+          },
+          {
+            type: "tool_use",
+            toolUseId: "fast",
+            toolName: "patch_file",
+            input: { filePath: "fast.txt", patch: `${header}\nfast change` },
+          },
+        ],
+      },
+      {
+        async readPatchPreview({ filePath }) {
+          if (filePath === "slow.txt") throw new PatchPreviewTimeoutError();
+          return ["original"];
+        },
+      },
+    );
+
+    // then:
+    assert.equal(patchPreviewTimedOut, true);
+    assert.deepEqual(
+      log.mock.calls.map(({ arguments: args }) => stripAnsi(args.join(" "))),
+      [
+        "\nTool use:",
+        [
+          "Warning: Patch diff timed out; showing the submitted patch only.",
+          "patch_file",
+          'path: "slow.txt"',
+          "patch:",
+          `|${header}`,
+          "|slow change",
+        ].join("\n"),
+        "\nTool use:",
+        [
+          "patch_file",
+          'path: "fast.txt"',
+          "patch:",
+          header,
+          "- original",
+          "+ fast change",
+        ].join("\n"),
+      ],
     );
   });
 });

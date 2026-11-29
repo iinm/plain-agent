@@ -12,7 +12,11 @@
  */
 
 import { styleText } from "node:util";
-import { parseBlocks, renderPatchBlock } from "../tools/patchFile.mjs";
+import {
+  PatchPreviewTimeoutError,
+  parseBlocks,
+  renderPatchBlock,
+} from "../tools/patchFile.mjs";
 import { base64ByteLength, formatBytes } from "../utils/formatBytes.mjs";
 
 /** Length above which a single-line arg forces block-form rendering. */
@@ -451,7 +455,7 @@ export function formatCostSummary(summary) {
  * Print a message to the console.
  * @param {Message} message
  * @param {ToolDisplayOptions & {memoryDisplay?: MemoryDisplay}} [options]
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether any patch preview timed out.
  */
 export async function printMessage(message, options = {}) {
   const { memoryDisplay } = options;
@@ -461,42 +465,50 @@ export async function printMessage(message, options = {}) {
         ? "Context compacted"
         : "Subagent completed";
     printMemoryPath(label, memoryDisplay.memoryPath);
-    return;
+    return false;
   }
 
   switch (message.role) {
     case "assistant": {
-      // console.log(styleText("bold", "\nAgent:"));
-      // Pre-format all tool_use parts in parallel to avoid sequential awaits
       const toolUseParts = message.content.filter(
         (part) => part.type === "tool_use",
       );
-      const formattedToolUses = await Promise.all(
+      const previews = await Promise.allSettled(
         toolUseParts.map((part) => formatToolUse(part, options)),
       );
-      let toolUseIndex = 0;
-      for (const part of message.content) {
-        switch (part.type) {
-          // Note: Streamで表示するためここでは表示しない
-          // case "thinking":
-          //   console.log(
-          //     [
-          //       styleText("blue", "<thinking>"),
-          //       part.thinking,
-          //       styleText("blue", "</thinking>\n"),
-          //     ].join("\n"),
-          //   );
-          //   break;
-          // case "text":
-          //   console.log(part.text);
-          //   break;
-          case "tool_use":
-            console.log(styleText("bold", "\nTool use:"));
-            console.log(formattedToolUses[toolUseIndex++]);
-            break;
+      let patchPreviewTimedOut = false;
+      for (const [index, result] of previews.entries()) {
+        let preview;
+        if (result.status === "fulfilled") {
+          preview = result.value;
+        } else if (result.reason instanceof PatchPreviewTimeoutError) {
+          patchPreviewTimedOut = true;
+          const submittedPatch = await formatToolUse(toolUseParts[index], {
+            ...options,
+            readPatchPreview: undefined,
+          });
+          const warning = styleText(
+            "yellow",
+            "Warning: Patch diff timed out; showing the submitted patch only.",
+          );
+          preview = `${warning}\n${submittedPatch}`;
+        } else {
+          const detail =
+            result.reason instanceof Error
+              ? result.reason.message
+              : result.reason;
+          console.error(
+            styleText(
+              "red",
+              `Error rendering tool use: ${escapeTerminalControls(detail)}`,
+            ),
+          );
+          continue;
         }
+        console.log(styleText("bold", "\nTool use:"));
+        console.log(preview);
       }
-      break;
+      return patchPreviewTimedOut;
     }
     case "user": {
       for (const part of message.content) {
@@ -546,6 +558,7 @@ export async function printMessage(message, options = {}) {
       console.log(JSON.stringify(message, null, 2));
     }
   }
+  return false;
 }
 /**
  * Convert **bold** Markdown to ANSI bold terminal escape codes.
