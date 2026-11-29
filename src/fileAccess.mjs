@@ -10,8 +10,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { finished } from "node:stream/promises";
 import { AGENT_MEMORY_DIR } from "./env.mjs";
+import {
+  GIT_CHECK_IGNORE_ARGS,
+  isGitManaged,
+  isGitManagedExitStatus,
+} from "./gitManaged.mjs";
 import { sandboxCommand } from "./sandboxCommand.mjs";
-import { isGitManaged, resolveRealPath } from "./toolInputValidator.mjs";
+import { resolveRealPath } from "./toolInputValidator.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 const PROCESS_TIMEOUT_MS = 5 * 60 * 1000;
@@ -23,6 +28,7 @@ const INSPECT_SANDBOX_FILE = `
 working_dir=$(pwd -P && printf .) || exit 1
 working_dir=\${working_dir%??}
 ancestor=$1
+shift
 suffix=
 while [ ! -e "$ancestor" ]; do
   [ ! -L "$ancestor" ] || exit 1
@@ -44,7 +50,7 @@ if [ -n "$suffix" ]; then
 fi
 directory=$canonical
 if [ ! -d "$directory" ]; then directory=\${directory%/*}; fi
-git -C "\${directory:-/}" check-ignore --no-index -q -- "$real_path" 2>/dev/null
+git -C "\${directory:-/}" "$@" "$real_path" 2>/dev/null
 git_status=$?
 printf '%s\\000%s\\000%s\\000' "$working_dir" "$real_path" "$git_status"
 `;
@@ -447,7 +453,13 @@ function sandboxFileAccess(sandbox, env) {
     async inspectPath(filePath) {
       const output = await readCommand(
         "sh",
-        ["-c", INSPECT_SANDBOX_FILE, "plain-agent-inspect", filePath],
+        [
+          "-c",
+          INSPECT_SANDBOX_FILE,
+          "plain-agent-inspect",
+          filePath,
+          ...GIT_CHECK_IGNORE_ARGS,
+        ],
         (stream) => collectBytes(stream, MAX_PATH_FACTS_BYTES),
       );
       const fields = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -465,7 +477,7 @@ function sandboxFileAccess(sandbox, env) {
       return {
         workingDir,
         realPath: path.normalize(realPath),
-        gitManaged: gitStatus === "1",
+        gitManaged: isGitManagedExitStatus(gitStatus),
       };
     },
     async readStream(filePath, useStream, maxBytes, signal) {

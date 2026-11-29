@@ -1,6 +1,5 @@
 /** @import { ApprovalPath } from "./tool" */
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -9,6 +8,7 @@ import {
   AGENT_TMP_DIR,
   CLAUDE_CODE_PLUGIN_DIR,
 } from "./env.mjs";
+import { isGitManaged } from "./gitManaged.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 const BUILTIN_ALLOWED_PATHS = [
@@ -140,49 +140,6 @@ export function resolveRealPath(absPath) {
 
     missingPathParts.unshift(path.basename(currentPath));
     currentPath = parentPath;
-  }
-}
-
-/**
- * Check if the path is managed by git (inside a git repo and not ignored).
- * @param {string} absPath
- * @returns {boolean}
- */
-export function isGitManaged(absPath) {
-  const dir = findExistingDirectory(absPath);
-
-  /** @type {string} */
-  let gitRoot;
-  try {
-    gitRoot = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf-8",
-    }).trim();
-  } catch {
-    // Not inside a git repository
-    return false;
-  }
-
-  try {
-    execFileSync(
-      "git",
-      ["-C", gitRoot, "check-ignore", "--no-index", "-q", "--", absPath],
-      { stdio: ["ignore", "ignore", "ignore"] },
-    );
-    // File is git-ignored: not managed
-    return false;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "status" in error &&
-      typeof error.status === "number" &&
-      error.status === 1
-    ) {
-      // Not ignored: managed
-      return true;
-    }
-    // Other error: treat as not managed for safety
-    return false;
   }
 }
 
@@ -437,22 +394,4 @@ function isInsideProjectMetadataDir(targetPath, workingDir) {
  */
 function isInsideGitDirectory(targetPath) {
   return targetPath.toLowerCase().split(path.sep).includes(".git");
-}
-
-/**
- * @param {string} absPath
- * @returns {string}
- */
-function findExistingDirectory(absPath) {
-  const stats = noThrowSync(() => fs.statSync(absPath));
-  if (!(stats instanceof Error)) {
-    return stats.isDirectory() ? absPath : path.dirname(absPath);
-  }
-  let dir = absPath;
-  while (!fs.existsSync(dir)) {
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return dir;
 }
