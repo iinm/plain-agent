@@ -7,4 +7,6 @@ RUN apt update && apt install -y \
       git tmux \
     && bash -c 'ln -s $(which fdfind) /usr/local/bin/fd'
 
+# plain-sandbox remaps the home directory owner without DAC override capabilities.
+RUN chmod 0755 /home/node
 USER node:node
