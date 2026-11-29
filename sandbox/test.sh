@@ -14,6 +14,9 @@ on_exit() {
   if test -n "${network_listener:-}"; then
     docker rm -f "$network_listener" > /dev/null || true
   fi
+  if test -n "${orphaned_network:-}"; then
+    docker network rm "$orphaned_network" > /dev/null 2>&1 || true
+  fi
   return "$status"
 }
 
@@ -35,7 +38,7 @@ test "$actual" = "debian:bookworm-slim"
 
 echo "case: --help option displays help message"
 # when/then:
-plain-sandbox --help | grep -qE "^Usage"
+"$SCRIPT_DIR/bin/plain-sandbox" --help | grep -qE "^Usage"
 
 
 echo "case: no arguments display help message to stderr"
@@ -75,11 +78,24 @@ parallel_workdir=$(mktemp -d)
 parallel_dockerfile="$SCRIPT_DIR/$minial_dockerfile"
 # when:
 (
-  trap 'rm -rf "$parallel_workdir"' EXIT
   cd "$parallel_workdir"
-  plain-sandbox --dockerfile "$parallel_dockerfile" echo first > first.out &
+  trap '
+    container=$(sed -n "2p" first.out 2> /dev/null || true)
+    if test -z "$container"; then
+      container=$(sed -n "2p" second.out 2> /dev/null || true)
+    fi
+    if test -n "$container"; then
+      image=$(docker inspect --type container --format "{{.Config.Image}}" "$container" 2> /dev/null || true)
+      docker stop "$container" > /dev/null 2>&1 || true
+      if test -n "$image"; then
+        docker image rm "$image" > /dev/null 2>&1 || true
+      fi
+    fi
+    rm -rf "$parallel_workdir"
+  ' EXIT
+  plain-sandbox --dockerfile "$parallel_dockerfile" bash -ec 'echo first; hostname' > first.out &
   first_pid=$!
-  plain-sandbox --dockerfile "$parallel_dockerfile" echo second > second.out &
+  plain-sandbox --dockerfile "$parallel_dockerfile" bash -ec 'echo second; hostname' > second.out &
   second_pid=$!
   first_result=0
   second_result=0
@@ -88,8 +104,10 @@ parallel_dockerfile="$SCRIPT_DIR/$minial_dockerfile"
   # then:
   test "$first_result" -eq 0
   test "$second_result" -eq 0
-  test "$(cat first.out)" = first
-  test "$(cat second.out)" = second
+  test "$(sed -n '1p' first.out)" = first
+  test "$(sed -n '1p' second.out)" = second
+  test -n "$(sed -n '2p' first.out)"
+  test "$(sed -n '2p' first.out)" = "$(sed -n '2p' second.out)"
 )
 
 
@@ -320,15 +338,19 @@ test "$status" -ne 0
 test "$(grep -c "connection refused" <<< "$out")" -eq 2
 
 
-echo "case: reuse the container and its watchdog, using the latest keep-alive"
+echo "case: reuse the container and its watchdog without preparing a new container"
 # given:
-container=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 10 hostname)
+container=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 15 hostname)
 watchdog=$(docker top "$container" -eo pid,args | awk '$0 ~ /\/sandbox\/bin\/plain-sandbox start_sandbox_runtime( |$)/ { print $1 }')
 test -n "$watchdog"
+image=$(docker inspect --format '{{.Config.Image}}' "$container")
+orphaned_network="${image%:*}--test-orphan"
+docker network create "$orphaned_network" > /dev/null
 # when:
 out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 30 --verbose hostname 2>&1)
 # then:
-grep -qE "Image already exists, skipping build:" <<< "$out"
+grep -qE "Image already exists, skipping build:|Building docker image:|Copy script to mountable path:" <<< "$out" && exit 1
+docker network inspect "$orphaned_network" > /dev/null
 grep -qE "Container is already running. Reusing" <<< "$out"
 grep -Fxq "$container" <<< "$out"
 test "$(docker top "$container" -eo pid,args | awk '$0 ~ /\/sandbox\/bin\/plain-sandbox start_sandbox_runtime( |$)/ { print $1 }')" = "$watchdog"
@@ -356,6 +378,8 @@ grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Stopping any existing container:" <<< "$out"
 grep -qE "Remove any existing network:" <<< "$out"
 grep -Fxq "$container" <<< "$out" && exit 1
+docker network inspect "$orphaned_network" > /dev/null 2>&1 && exit 1
+orphaned_network=""
 
 
 echo "case: stop the container if its idle monitor cannot be initialized"
@@ -373,13 +397,15 @@ container=$(sed -n 's/.*Stopping any existing container: //p' <<< "$out")
 test -n "$container"
 docker inspect --type container "$container" > /dev/null 2>&1 && exit 1
 
-echo "case: --rebuild forces image rebuild even if it already exists"
+echo "case: --rebuild forces an image build even if the container is reused"
 # given:
-plain-sandbox --dockerfile "$minial_dockerfile" --verbose true &> /dev/null
+container=$(plain-sandbox --dockerfile "$minial_dockerfile" hostname)
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --verbose --dry-run true 2>&1)
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --verbose hostname 2>&1)
 # then:
 grep -qE "Building docker image" <<< "$out"
+grep -qE "Container is already running. Reusing" <<< "$out"
+grep -Fxq "$container" <<< "$out"
 
 
 echo "case: --no-cache forces image rebuild without cache"
@@ -400,23 +426,42 @@ test "$status" -ne 0
 grep -qE "Removing network" <<< "$out"
 
 
-echo "case: rebuild image automatically when the Dockerfile content changes"
+echo "case: a Dockerfile change triggers an automatic rebuild on the next new container"
 # given:
 workdir=$(mktemp -d)
-cp "$minial_dockerfile" "$workdir/Dockerfile"
-(cd "$workdir" && plain-sandbox --dockerfile Dockerfile --verbose true &> /dev/null)
-echo "RUN echo changed" >> "$workdir/Dockerfile"
-# when:
-out=$(cd "$workdir" && plain-sandbox --dockerfile Dockerfile --verbose true 2>&1)
-# then:
-grep -qE "Building docker image" <<< "$out"
-# when:
-out=$(cd "$workdir" && plain-sandbox --dockerfile Dockerfile --verbose true 2>&1)
-# then:
-grep -qE "Image already exists, skipping build:" <<< "$out"
-# cleanup:
-docker image ls --format '{{.Repository}}:{{.Tag}}' --filter 'reference=plain-sandbox--tmp.*' | xargs docker image rm -f &> /dev/null || true
-rm -rf "$workdir"
+(
+  container_name=""
+  image=""
+  trap '
+    if test -n "$container_name"; then
+      docker stop "$container_name" > /dev/null 2>&1 || true
+    fi
+    if test -n "$image"; then
+      docker image rm "$image" > /dev/null 2>&1 || true
+    fi
+    rm -rf "$workdir"
+  ' EXIT
+  cp "$minial_dockerfile" "$workdir/Dockerfile"
+  cd "$workdir"
+  container=$(plain-sandbox --dockerfile Dockerfile hostname)
+  container_name=$(docker inspect --format '{{.Name}}' "$container")
+  container_name="${container_name#/}"
+  image=$(docker inspect --format '{{.Config.Image}}' "$container")
+  image_id=$(docker image inspect --format '{{.Id}}' "$image")
+  printf '\nENV PLAIN_SANDBOX_TEST_IMAGE=updated\n' >> Dockerfile
+
+  # when:
+  out=$(plain-sandbox --dockerfile Dockerfile hostname)
+  # then:
+  test "$out" = "$container"
+  test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
+
+  # when:
+  docker stop "$container_name" > /dev/null
+  out=$(plain-sandbox --dockerfile Dockerfile printenv PLAIN_SANDBOX_TEST_IMAGE)
+  # then:
+  test "$out" = updated
+)
 
 
 echo "case: user command runs with an empty capability bounding set"
