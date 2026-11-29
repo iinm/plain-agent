@@ -1,11 +1,13 @@
 import assert from "node:assert";
 import fs from "node:fs/promises";
 import { afterEach, describe, it } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { createFileAccess } from "../fileAccess.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import {
   collectPatchLineRanges,
   createPatchFileTool,
+  PatchPreviewTimeoutError,
   parseBlocks,
   renderPatchBlock,
 } from "./patchFile.mjs";
@@ -954,6 +956,122 @@ describe("patch preview snapshots", () => {
     assert.deepEqual(await preview, ["original"]);
   });
 
+  it("uses the execution snapshot if the patch starts during a preview read", async () => {
+    // given:
+    const filePath = await writeTmp(["original"]);
+    const input = {
+      filePath,
+      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
+    };
+    const files = createFileAccess();
+    const previewReading = Promise.withResolvers();
+    const snapshotReading = Promise.withResolvers();
+    const finishPreviewRead = Promise.withResolvers();
+    const finishSnapshotRead = Promise.withResolvers();
+    const writeStarted = Promise.withResolvers();
+    const finishWrite = Promise.withResolvers();
+    const tool = createPatchFileTool("012", {
+      files: {
+        ...files,
+        async authorizeRead(target) {
+          return {
+            source: target.realPath,
+            async read(maxBytes) {
+              if (maxBytes !== undefined) {
+                previewReading.resolve(undefined);
+                await finishPreviewRead.promise;
+                return Buffer.from("preview read");
+              }
+              snapshotReading.resolve(undefined);
+              await finishSnapshotRead.promise;
+              return Buffer.from("original");
+            },
+          };
+        },
+        async writeFile(...args) {
+          writeStarted.resolve(undefined);
+          await finishWrite.promise;
+          await files.writeFile(...args);
+        },
+      },
+      canReadPreview: () => true,
+    });
+
+    // when: the preview read finishes before the execution snapshot is ready.
+    const preview = tool.readPreview(input);
+    await previewReading.promise;
+    const execution = tool.impl(input);
+    const pending = Symbol();
+    try {
+      await snapshotReading.promise;
+      finishPreviewRead.resolve(undefined);
+      await setImmediate();
+      const previewBeforeSnapshot = await Promise.race([preview, pending]);
+      finishSnapshotRead.resolve(undefined);
+      await writeStarted.promise;
+      await setImmediate();
+
+      // then: it waits for the snapshot, but not for the write.
+      assert.equal(previewBeforeSnapshot, pending);
+      assert.deepEqual(await Promise.race([preview, pending]), {
+        totalLines: 1,
+        lines: { 1: "original" },
+      });
+    } finally {
+      finishWrite.resolve(undefined);
+      await execution;
+    }
+    assert.equal(await execution, `Patched file: ${filePath}`);
+  });
+
+  it("times out without waiting for the execution snapshot to finish", async (t) => {
+    // given:
+    const filePath = await writeTmp(["original"]);
+    const input = {
+      filePath,
+      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
+    };
+    const captureDeadline = new AbortController();
+    const previewDeadline = new AbortController();
+    t.mock
+      .method(AbortSignal, "timeout", () => previewDeadline.signal)
+      .mock.mockImplementationOnce(() => captureDeadline.signal);
+    const snapshotReading = Promise.withResolvers();
+    const finishSnapshotRead = Promise.withResolvers();
+    const tool = createPatchFileTool("012", {
+      files: {
+        ...createFileAccess(),
+        async authorizeRead(target) {
+          return {
+            source: target.realPath,
+            async read() {
+              snapshotReading.resolve(undefined);
+              await finishSnapshotRead.promise;
+              return Buffer.from("original");
+            },
+          };
+        },
+      },
+      canReadPreview: () => true,
+    });
+
+    // when: the preview deadline expires during the capture.
+    const execution = tool.impl(input);
+    try {
+      await snapshotReading.promise;
+      const preview = tool.readPreview(input);
+      await setImmediate();
+      previewDeadline.abort();
+
+      // then: preview failure does not cancel the already running patch.
+      await assert.rejects(preview, PatchPreviewTimeoutError);
+    } finally {
+      finishSnapshotRead.resolve(undefined);
+      await execution;
+    }
+    assert.equal(await execution, `Patched file: ${filePath}`);
+  });
+
   it("stores sparse original lines on execution, keyed by input", async () => {
     // given:
     const tmpFilePath = await writeTmp(["alpha", "bravo", "charlie"]);
@@ -980,7 +1098,7 @@ describe("patch preview snapshots", () => {
     assert.equal(await tool.readPreview(input), undefined);
   });
 
-  it("does not use the edited file when the original was too large to preview", async () => {
+  it("finishes preview without original lines when the execution snapshot exceeds the size limit", async () => {
     // given:
     const original = "x".repeat(64 * 1024 + 1);
     const filePath = await writeTmp([original]);
@@ -988,12 +1106,48 @@ describe("patch preview snapshots", () => {
       filePath,
       patch: `REPLACE 012 1:${lineHash(original)}\nshort replacement`,
     };
+    const snapshotReading = Promise.withResolvers();
+    const finishSnapshotRead = Promise.withResolvers();
+    const tool = createPatchFileTool("012", {
+      files: {
+        ...createFileAccess(),
+        async authorizeRead(target) {
+          return {
+            source: target.realPath,
+            async read(maxBytes) {
+              if (maxBytes !== undefined) {
+                return Buffer.from("short replacement");
+              }
+              snapshotReading.resolve(undefined);
+              await finishSnapshotRead.promise;
+              return Buffer.from(original);
+            },
+          };
+        },
+      },
+      canReadPreview: () => true,
+    });
 
-    // when:
-    assert.equal(await patchFileTool.impl(input), `Patched file: ${filePath}`);
+    // when: the preview starts while the oversized original is being read.
+    const execution = tool.impl(input);
+    const pending = Symbol();
+    try {
+      await snapshotReading.promise;
+      const preview = tool.readPreview(input);
+      await setImmediate();
+      const previewBeforeSnapshot = await Promise.race([preview, pending]);
+      finishSnapshotRead.resolve(undefined);
+      await setImmediate();
 
-    // then:
-    assert.equal(await patchFileTool.readPreview(input), undefined);
+      // then: the preview waits for the size check and does not use the edited file.
+      assert.equal(previewBeforeSnapshot, pending);
+      assert.equal(await Promise.race([preview, pending]), undefined);
+    } finally {
+      finishSnapshotRead.resolve(undefined);
+      await execution;
+    }
+    assert.equal(await execution, `Patched file: ${filePath}`);
+    assert.equal(await tool.readPreview(input), undefined);
   });
 
   it("evicts the oldest entry once the size limit is exceeded", async () => {
