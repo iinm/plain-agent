@@ -4,7 +4,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { constants, createReadStream, realpathSync, statSync } from "node:fs";
+import { constants, realpathSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { finished } from "node:stream/promises";
@@ -85,6 +85,7 @@ export const MEMORY_TARGET = { key: "memoryPath", within: AGENT_MEMORY_DIR };
 /** @typedef {(filePath: string, target?: ResolvedToolPath) => boolean} FileReadPolicy */
 
 /**
+ * Reads accept regular files only.
  * @typedef {Object} FileAccess
  * @property {(input: Record<string, unknown>, spec: FileTargetSpec) => Promise<FileTarget>} resolveToolTarget
  * @property {(target: FileTarget, canRead: FileReadPolicy, signal?: AbortSignal) => Promise<AuthorizedRead | undefined>} authorizeRead
@@ -303,16 +304,6 @@ async function collectBytes(stream, maxBytes) {
 function localFileAccess() {
   return {
     async readStream(filePath, useStream, maxBytes = Number.POSITIVE_INFINITY) {
-      if (maxBytes === Number.POSITIVE_INFINITY) {
-        const stream = createReadStream(filePath);
-        try {
-          return await useStream(stream);
-        } finally {
-          stream.destroy();
-        }
-      }
-
-      // Size-limited readers only accept regular files.
       const file = await fs.open(
         filePath,
         constants.O_RDONLY | constants.O_NONBLOCK,
@@ -495,18 +486,15 @@ function sandboxFileAccess(sandbox, env) {
         gitManaged: isGitManagedExitStatus(gitStatus),
       };
     },
-    async readStream(filePath, useStream, maxBytes, signal) {
+    async readStream(filePath, useStream, _maxBytes, signal) {
       // cat interprets a lone "-" as stdin even after "--".
       const operand = filePath === "-" ? "./-" : filePath;
-      if (maxBytes !== undefined && maxBytes !== Number.POSITIVE_INFINITY) {
-        return await readCommand(
-          "sh",
-          ["-c", READ_REGULAR_SANDBOX_FILE, "plain-agent-read-file", operand],
-          useStream,
-          signal,
-        );
-      }
-      return await readCommand("cat", ["--", operand], useStream, signal);
+      return await readCommand(
+        "sh",
+        ["-c", READ_REGULAR_SANDBOX_FILE, "plain-agent-read-file", operand],
+        useStream,
+        signal,
+      );
     },
     async writeFile(filePath, content, { createParents = false } = {}) {
       const operand = filePath === "-" ? "./-" : filePath;

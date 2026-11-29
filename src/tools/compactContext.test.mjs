@@ -84,12 +84,7 @@ describe("readMemoryForCompaction", () => {
     cleanups.push(() => fs.rm(sandboxDir, { recursive: true, force: true }));
     const files = createFileAccess({
       command: "sh",
-      args: [
-        "-c",
-        'cd "$1" || exit 1; shift; if [ "$1" = cat ]; then echo read >> read.log; fi; exec "$@"',
-        "test-wrapper",
-        sandboxDir,
-      ],
+      args: ["-c", 'cd "$1" && shift && exec "$@"', "test-wrapper", sandboxDir],
     });
     const resolveCompactionTarget =
       createCompactContextTool(files).resolveFileTarget;
@@ -133,10 +128,6 @@ describe("readMemoryForCompaction", () => {
       success: true,
       memoryContent: "Sandbox report",
     });
-    assert.equal(
-      await fs.readFile(path.join(sandboxDir, "read.log"), "utf8"),
-      "read\nread\n",
-    );
     const outsideInput = { memoryPath: outsideLink };
     await assert.rejects(
       resolveCompactionTarget(outsideInput),
