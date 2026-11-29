@@ -29,8 +29,8 @@ export function createPatchFileTool(
 ) {
   /** @type {Map<PatchFileInput, {source: string, lines: PatchOriginalLines}>} */
   const snapshots = new Map();
-  /** @type {WeakSet<PatchFileInput>} */
-  const startedPatches = new WeakSet();
+  /** @type {WeakMap<PatchFileInput, Promise<void>>} */
+  const previewCaptureDone = new WeakMap();
   const resolveFileTarget = createFileTargetResolver(files);
 
   return {
@@ -51,15 +51,20 @@ export function createPatchFileTool(
           signal,
         );
         if (!authorized) return undefined;
-        if (!startedPatches.has(input)) {
-          const original = await authorized.read(MAX_PATCH_PREVIEW_BYTES);
-          if (!startedPatches.has(input)) {
-            return original
+        let captureDone = previewCaptureDone.get(input);
+        if (!captureDone) {
+          const original = await noThrow(() =>
+            authorized.read(MAX_PATCH_PREVIEW_BYTES),
+          );
+          captureDone = previewCaptureDone.get(input);
+          if (!captureDone) {
+            return original && !(original instanceof Error)
               ? splitFileLines(original.toString("utf8"))
               : undefined;
           }
         }
 
+        await waitForPreviewCapture(captureDone, signal);
         const snapshot = snapshots.get(input);
         return snapshot?.source === authorized.source
           ? snapshot.lines
@@ -122,9 +127,8 @@ content at beginning of file
           );
         }
 
-        startedPatches.add(input);
         const capture = canReadPreview
-          ? await noThrow(async () => {
+          ? noThrow(async () => {
               const previewTarget = target ?? (await resolveFileTarget(input));
               const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
               const authorized = await files.authorizeRead(
@@ -134,22 +138,33 @@ content at beginning of file
               );
               if (!authorized) return undefined;
               const bytes = await authorized.read();
-              return bytes ? { source: authorized.source, bytes } : undefined;
+              if (!bytes) return undefined;
+              const original = bytes.toString("utf8");
+              if (bytes.length <= MAX_PATCH_PREVIEW_BYTES) {
+                rememberPatchPreview(
+                  snapshots,
+                  input,
+                  authorized.source,
+                  original,
+                  blocks,
+                );
+              }
+              return original;
             })
           : undefined;
-        const preview = capture instanceof Error ? undefined : capture;
-        const original = (
-          preview?.bytes ?? (await files.readFile(target?.realPath ?? filePath))
-        ).toString("utf8");
-        if (preview && preview.bytes.length <= MAX_PATCH_PREVIEW_BYTES) {
-          rememberPatchPreview(
-            snapshots,
+        if (capture) {
+          previewCaptureDone.set(
             input,
-            preview.source,
-            original,
-            blocks,
+            capture.then(() => undefined),
           );
         }
+        const capturedOriginal = await capture;
+        const original =
+          typeof capturedOriginal === "string"
+            ? capturedOriginal
+            : (await files.readFile(target?.realPath ?? filePath)).toString(
+                "utf8",
+              );
         const newContent = applyBlocks(original, blocks);
         await files.writeFile(target?.realPath ?? filePath, newContent);
 
@@ -572,6 +587,18 @@ function detectConflicts(blocks) {
   }
 }
 
+/** @param {Promise<void>} capture @param {AbortSignal} signal */
+async function waitForPreviewCapture(capture, signal) {
+  if (signal.aborted) return;
+  const { promise: aborted, resolve } = Promise.withResolvers();
+  const onAbort = () => resolve(undefined);
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    await Promise.race([capture, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
 /**
  * @param {Map<PatchFileInput, {source: string, lines: PatchOriginalLines}>} snapshots
  * @param {PatchFileInput} input

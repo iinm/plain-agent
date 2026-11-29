@@ -146,7 +146,9 @@ When a `sandbox` is set, path validation is skipped for sandboxed `exec_command`
 
 The sandbox wrapper handles `exec_command`, `tmux_command`, and built-in file operations. File tools validate paths and access files inside the sandbox. Relative paths are resolved from its working directory.
 
-On Linux, the bundled Docker wrapper `plain-sandbox` requires `flock`. Custom wrappers such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime) must forward arguments and standard streams without a TTY. Built-in file tools need `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` in the sandbox.
+The bundled Docker wrapper `plain-sandbox` requires `flock` on Linux hosts and inside its container image. If you use a custom Dockerfile, make sure it includes `flock` (typically from `util-linux`) and leave `/run/plain-sandbox` available for container management state.
+
+Custom wrappers such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime) must forward arguments and standard streams without a TTY. Built-in file tools need `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` in the sandbox.
 
 ```js
 {
@@ -749,6 +751,8 @@ The agent can use the following tools:
 - **switch_to_subagent**: Switch to a subagent role within the same conversation, focusing on the specified goal.
 - **switch_to_main_agent**: Switch back to the main agent role and report the result. After reporting, the subagent's conversation history is removed from the context.
 - **compact_context**: Compact the conversation context by discarding earlier messages and reloading task state from a memory file. Use this when the context has grown large but the task is not yet complete. You can also invoke it with the `/compact` command.
+
+In interactive mode, `write_file` previews and `patch_file` previews without a diff mark each content line with `|`. Successful `compact_context` and `switch_to_main_agent` calls show the memory file path rather than its contents; the model still receives the contents.
 
 ## Prompts
 

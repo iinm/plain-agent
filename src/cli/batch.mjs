@@ -98,10 +98,11 @@ function outputEvent(event) {
   console.log(
     JSON.stringify({
       timestamp: timestamp.toISOString(),
-      ...rest,
-      ...(rest.type === "error"
-        ? { error: { message: rest.error.message } }
-        : {}),
+      ...(rest.type === "message"
+        ? { type: rest.type, message: rest.message }
+        : rest.type === "error"
+          ? { type: rest.type, error: { message: rest.error.message } }
+          : rest),
     }),
   );
 }

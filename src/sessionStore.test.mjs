@@ -104,6 +104,33 @@ describe("sessionFileExists", () => {
 });
 
 describe("persistSessionEvent + loadSession", () => {
+  it("persists the original message without display metadata", async () => {
+    // given:
+    const timestamp = new Date();
+
+    // when:
+    await persistSessionEvent(
+      metadata.sessionId,
+      {
+        timestamp,
+        type: "message",
+        message: userMessage,
+        memoryDisplay: { kind: "compaction", memoryPath: "memory.md" },
+      },
+      { dir: tmpDir },
+    );
+
+    // then:
+    const raw = await fs.readFile(
+      sessionFilePath(metadata.sessionId, { dir: tmpDir }),
+      "utf8",
+    );
+    assert.deepEqual(JSON.parse(raw), {
+      timestamp: timestamp.toISOString(),
+      type: "message",
+      message: userMessage,
+    });
+  });
   it("replays messages, resets, usage, and subagent transitions", async () => {
     // given:
     await persistSessionEvent(

@@ -1,4 +1,5 @@
 /**
+ * @import { MemoryDisplay } from "../agent"
  * @import { Message, MessageContentToolUse, MessageContentToolResult, ProviderTokenUsage } from "../model"
  * @import { CompactContextInput } from "../tools/compactContext"
  * @import { ExecCommandInput } from "../tools/execCommand"
@@ -154,7 +155,12 @@ export async function formatToolUse(toolUse, options = {}) {
     return [
       title,
       `filePath: ${formatToolPath(writeFileInput.filePath)}`,
-      `content:\n${indentToolInput(escapeTerminalText(String(writeFileInput.content), { preserveTabs: true }))}`,
+      "content:",
+      prefixPreviewLines(
+        escapeTerminalText(String(writeFileInput.content), {
+          preserveTabs: true,
+        }),
+      ),
     ].join("\n");
   }
 
@@ -169,7 +175,8 @@ export async function formatToolUse(toolUse, options = {}) {
     return [
       title,
       `path: ${formatToolPath(filePath)}`,
-      `patch:\n${indentToolInput(rendered)}`,
+      "patch:",
+      rendered,
     ].join("\n");
   }
 
@@ -441,10 +448,20 @@ export function formatCostSummary(summary) {
 /**
  * Print a message to the console.
  * @param {Message} message
- * @param {ToolDisplayOptions} [options]
+ * @param {ToolDisplayOptions & {memoryDisplay?: MemoryDisplay}} [options]
  * @returns {Promise<void>}
  */
 export async function printMessage(message, options = {}) {
+  const { memoryDisplay } = options;
+  if (memoryDisplay && memoryDisplay.kind !== "compaction_results") {
+    const label =
+      memoryDisplay.kind === "compaction"
+        ? "Context compacted"
+        : "Subagent completed";
+    printMemoryPath(label, memoryDisplay.memoryPath);
+    return;
+  }
+
   switch (message.role) {
     case "assistant": {
       // console.log(styleText("bold", "\nAgent:"));
@@ -483,6 +500,21 @@ export async function printMessage(message, options = {}) {
       for (const part of message.content) {
         switch (part.type) {
           case "tool_result": {
+            const compaction =
+              memoryDisplay?.kind === "compaction_results"
+                ? memoryDisplay.results.find(
+                    (result) => result.toolUseId === part.toolUseId,
+                  )
+                : undefined;
+            if (!part.isError && compaction) {
+              if (!compaction.applied) {
+                printMemoryPath(
+                  "Memory loaded (not used for compaction)",
+                  compaction.memoryPath,
+                );
+              }
+              break;
+            }
             console.log(styleText("bold", "\nTool result:"));
             console.log(formatToolResult(part));
             break;
@@ -871,19 +903,21 @@ function padCell(cell, targetWidth) {
   return cell + " ".repeat(targetWidth - currentWidth);
 }
 
+/**
+ * @param {string} label
+ * @param {string} memoryPath
+ */
+function printMemoryPath(label, memoryPath) {
+  console.log(`\n${styleText("bold", label)}: ${formatToolPath(memoryPath)}`);
+}
 /** @param {unknown} filePath */
 function formatToolPath(filePath) {
   return escapeTerminalControls(JSON.stringify(filePath));
 }
 
 /** @param {string} text */
-function indentToolInput(text) {
-  return text
-    ? text
-        .split("\n")
-        .map((line) => `  | ${line}`)
-        .join("\n")
-    : "";
+function prefixPreviewLines(text) {
+  return text ? `|${text.replaceAll("\n", "\n|")}` : text;
 }
 
 /**
@@ -898,7 +932,7 @@ async function renderPatch(input, readPatchPreview) {
   if (!patch) {
     return "";
   }
-  const fallback = highlightPatchPlain(patch);
+  const fallback = prefixPreviewLines(highlightPatchPlain(patch));
 
   const nonce = extractPatchNonce(patch);
   if (!nonce) {

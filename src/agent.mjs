@@ -61,11 +61,13 @@ export function createAgent({
     : [systemMessage];
 
   const stateManager = createStateManager(baseMessages, {
-    onMessagesAppended: (newMessages) => {
-      for (const message of newMessages) {
-        eventQueue.push({ timestamp: new Date(), type: "message", message });
-      }
-    },
+    onMessageAppended: (message, memoryDisplay) =>
+      eventQueue.push({
+        timestamp: new Date(),
+        type: "message",
+        message,
+        ...(memoryDisplay ? { memoryDisplay } : {}),
+      }),
     onMessagesReplaced: (messages) =>
       eventQueue.push({
         timestamp: new Date(),

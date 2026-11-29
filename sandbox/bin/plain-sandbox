@@ -6,8 +6,11 @@ SCRIPT_PATH=$(readlink -f "${BASH_SOURCE[0]}")
 SCRIPT_NAME=$(basename "${BASH_SOURCE[0]}")
 
 SANDBOX_CACHE_DIR="$HOME/.cache/$SCRIPT_NAME"
-MOUNTABLE_SCRIPT_PATH="$SANDBOX_CACHE_DIR/$SCRIPT_NAME"
+CONTAINER_IDLE_WATCH_VERSION=1
+MOUNTABLE_SCRIPT_PATH="$SANDBOX_CACHE_DIR/$SCRIPT_NAME-idle-watch-$CONTAINER_IDLE_WATCH_VERSION"
 CONTAINER_READY_FILE="/sandbox/.plain-sandbox-ready"
+CONTAINER_STATE_DIR="/run/plain-sandbox"
+CONTAINER_ACTIVITY_FILE="$CONTAINER_STATE_DIR/activity"
 CONTAINER_SCRIPT_PATH="/sandbox/bin/$SCRIPT_NAME"
 PLAIN_SANDBOX_PRESET_BASE_IMAGE="${PLAIN_SANDBOX_PRESET_BASE_IMAGE:-debian:stable-slim@sha256:fbfb4059d2127120aa05b6e6064523d2102552f0cf0026ddf0701c12f1f8f3e0}"
 CONTAINER_NETWORK_ALLOW_LIST=allow_list
@@ -429,6 +432,7 @@ main() {
     --rm
     --name "$container_name"
     --label plain-sandbox.managed-init=1
+    --label "plain-sandbox.idle-watch=$CONTAINER_IDLE_WATCH_VERSION"
     --entrypoint ""
     --user 0:0
     --security-opt no-new-privileges
@@ -663,7 +667,7 @@ EOF
     log "Image already exists, skipping build: $IMAGE_NAME"
   fi
 
-  if test "$DRY_RUN" = "no" && sandbox_container_ready "$container_name"; then
+  if test "$DRY_RUN" = "no" && reuse_sandbox_container "$container_name" "$keep_alive_seconds"; then
     log "Container is already running. Reusing $container_name"
   else
     log "Stopping any existing container: $container_name"
@@ -693,7 +697,7 @@ EOF
 
     log "Starting container."
     run docker run "${docker_run_opts[@]}" "${IMAGE_NAME}:${image_tag}" \
-      "$CONTAINER_SCRIPT_PATH" start_container_dnsmasq "${allow_net_destinations[@]:-}"
+      "$CONTAINER_SCRIPT_PATH" start_sandbox_runtime "${allow_net_destinations[@]:-}"
 
     if test "${#volume_mount_paths[@]}" -gt 0; then
       log "Setting up volume ownership to match host user ($host_user_id:$host_group_id)."
@@ -715,11 +719,15 @@ EOF
     run docker exec --user 0:0 "$container_name" "$CONTAINER_SCRIPT_PATH" setup_container_user \
       "$container_default_user_id" "$container_default_group_id" \
       "$host_user_id" "$host_group_id"
-    run docker exec --user 0:0 "$container_name" touch "$CONTAINER_READY_FILE"
+    local ready_status=0
+    run docker exec --user 0:0 "$container_name" \
+      "$CONTAINER_SCRIPT_PATH" record_container_activity "$keep_alive_seconds" initialize 2>&4 || ready_status=$?
+    if test "$ready_status" -ne 0; then
+      echo "Error: Could not initialize sandbox idle monitoring for $container_name." >&4
+      run docker stop "$container_name" 2> /dev/null || true
+      return "$ready_status"
+    fi
   fi
-
-  run docker exec --detach --user 0:0 "$container_name" \
-    "$CONTAINER_SCRIPT_PATH" start_container_terminator "$keep_alive_seconds"
 
   if test -n "$INIT_LOCK_FD"; then
     # Bash 3.2 requires a literal fd number for this redirection.
@@ -739,40 +747,78 @@ EOF
     "$container_workdir" "$host_user_id" "$host_group_id" "$@"
 }
 
-sandbox_container_ready() {
-  local container_name="$1"
+reuse_sandbox_container() {
+  local container_name="$1" keep_alive_seconds="$2"
   local state
   state=$(docker inspect --type container "$container_name" \
-    --format '{{.State.Running}} {{index .Config.Labels "plain-sandbox.managed-init"}}' \
+    --format '{{.State.Running}} {{index .Config.Labels "plain-sandbox.managed-init"}} {{index .Config.Labels "plain-sandbox.idle-watch"}}' \
     2> /dev/null) || return 1
   case "$state" in
-    "true 1")
-      docker exec --user 0:0 "$container_name" test -f "$CONTAINER_READY_FILE" ;;
-    "true "*) return 0 ;; # Containers created by older releases.
+    "true 1 $CONTAINER_IDLE_WATCH_VERSION")
+      docker exec --user 0:0 "$container_name" \
+        "$CONTAINER_SCRIPT_PATH" record_container_activity "$keep_alive_seconds"
+      return ;;
+    "true 1 ")
+      docker exec --user 0:0 "$container_name" test -f "$CONTAINER_READY_FILE" || return 1 ;;
+    "true  "*) ;;
     *) return 1 ;;
   esac
+
+  # Let running containers from older releases keep serving their commands and published ports.
+  docker exec --detach --user 0:0 "$container_name" \
+    "$CONTAINER_SCRIPT_PATH" start_container_terminator "$keep_alive_seconds"
+}
+
+start_sandbox_runtime() {
+  watch_container_idle &
+  start_container_dnsmasq "$@"
+}
+
+record_container_activity() {
+  local keep_alive_seconds="$1" mode="${2:-}"
+  umask 077
+  if test "$mode" = initialize; then
+    install -d -m 700 "$CONTAINER_STATE_DIR"
+  fi
+  test -d "$CONTAINER_STATE_DIR" || return 1
+
+  exec 9>>"$CONTAINER_STATE_DIR/lock"
+  flock -x 9
+  if test "$mode" != initialize && ! test -f "$CONTAINER_ACTIVITY_FILE"; then
+    return 1
+  fi
+  printf '%s %s\n' "$(date +%s)" "$keep_alive_seconds" > "$CONTAINER_ACTIVITY_FILE"
+  if test "$mode" = initialize; then
+    # Older launchers check this marker before reusing the container.
+    ln -sf "$CONTAINER_ACTIVITY_FILE" "$CONTAINER_READY_FILE"
+  fi
+}
+
+watch_container_idle() {
+  local last_activity_time keep_alive_seconds now idle_seconds
+  while sleep 5; do
+    test -f "$CONTAINER_ACTIVITY_FILE" || continue
+    exec 9>>"$CONTAINER_STATE_DIR/lock"
+    flock -x 9
+    if read -r last_activity_time keep_alive_seconds < "$CONTAINER_ACTIVITY_FILE"; then
+      now=$(date +%s)
+      idle_seconds=$(( now - last_activity_time ))
+      if busybox ps -o pid=,user= | awk '$1 > 1 && $2 !~ /root/ { found=1 } END { exit !found }'; then
+        printf '%s %s\n' "$now" "$keep_alive_seconds" > "$CONTAINER_ACTIVITY_FILE"
+      # Give a newly accepted exec up to one polling interval to start.
+      elif test "$idle_seconds" -ge 5 && test "$idle_seconds" -ge "$keep_alive_seconds"; then
+        rm -f "$CONTAINER_ACTIVITY_FILE"
+        kill 1
+        return
+      fi
+    fi
+    exec 9>&-
+  done
 }
 
 start_container_terminator() {
-  local keep_alive_seconds="$1"
-
-  local last_activity_time
-  last_activity_time=$(date +%s)
-
-  # stop existing watchdog process
-  for pid in $(busybox ps -o pid=,user=,comm=,args= | awk '$1 > 1 && $0 ~ /start_container_terminator/ && $3 !~ /awk/ { print $1 }'); do
-    if test "$pid" -ne "$$"; then
-      kill "$pid" || true
-    fi
-  done
-
-  while sleep 5; do
-    if busybox ps -o pid=,user=,comm=,args= | awk '$1 > 1 && $2 !~ /root/ { print; found=1 } END { if (!found) exit 1 }'; then
-      last_activity_time=$(date +%s)
-    elif test "$(( $(date +%s) - last_activity_time ))" -ge "$keep_alive_seconds"; then
-      kill 1
-    fi
-  done
+  # Older launchers still invoke this entry point when reusing a container.
+  record_container_activity "$1"
 }
 
 cleanup_networks() {
@@ -1291,7 +1337,8 @@ EOF
 
 if test "$#" -gt 0; then
   case "$1" in
-    start_container_dnsmasq \
+    start_sandbox_runtime \
+      | record_container_activity \
       | setup_container_volume_owner \
       | setup_container_firewall \
       | start_container_firewall_updater \

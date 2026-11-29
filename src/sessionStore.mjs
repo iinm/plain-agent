@@ -90,8 +90,10 @@ export async function persistSessionEvent(sessionId, event, options = {}) {
 
   const { timestamp, ...rest } = event;
   const line = JSON.stringify({
-    timestamp: event.timestamp.toISOString(),
-    ...rest,
+    timestamp: timestamp.toISOString(),
+    ...(rest.type === "message"
+      ? { type: rest.type, message: rest.message }
+      : rest),
   });
   await fs.appendFile(sessionFilePath(sessionId, { dir }), `${line}\n`, "utf8");
 }

@@ -5,6 +5,7 @@
  * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs";
  * @import { SubagentManager } from "./subagent.mjs"
+ * @import { CompactContextInput } from "./tools/compactContext"
  */
 
 import { styleText } from "node:util";
@@ -310,31 +311,13 @@ export function createAgentLoop({
         continue;
       }
 
-      const toolResults = executionResult.results;
-
-      // Switch from subagent to main agent
-      let subagentReported = false;
-      const result = subagentManager.processToolResults(
-        toolUseParts,
-        toolResults,
-        stateManager.getMessages(),
-      );
-      if (result.state.type === "replaceMessages") {
-        stateManager.replaceMessages(result.state.messages);
-        subagentReported = true;
-      }
-      if (result.newMessage) {
-        stateManager.appendMessages([result.newMessage]);
-      } else {
-        stateManager.appendMessages([{ role: "user", content: toolResults }]);
-      }
-      if (subagentReported) {
-        continue;
-      }
-
-      // Auto-compact
       if (
-        applyCompactContextIfCalled(stateManager, toolUseParts, toolResults)
+        applyToolResults(
+          { stateManager, subagentManager },
+          toolUseParts,
+          executionResult.results,
+          { recordBeforeCompaction: true },
+        )
       ) {
         continue;
       }
@@ -470,7 +453,7 @@ export function createAgentLoop({
  * @returns {Promise<void>}
  */
 async function applyToolApprovalDecision(context, decision) {
-  const { stateManager, toolExecutor, subagentManager } = context;
+  const { stateManager, toolExecutor } = context;
 
   /** @type {MessageContentToolUse[]} */
   const toolUseParts = (stateManager.getMessageAt(-1)?.content ?? []).filter(
@@ -504,56 +487,81 @@ async function applyToolApprovalDecision(context, decision) {
     return;
   }
 
-  const toolResults = executionResult.results;
+  applyToolResults(context, toolUseParts, executionResult.results);
+}
 
-  if (applyCompactContextIfCalled(stateManager, toolUseParts, toolResults)) {
-    return;
-  }
-
-  const result = subagentManager.processToolResults(
+/**
+ * @param {Omit<ToolApprovalContext, "toolExecutor">} context
+ * @param {MessageContentToolUse[]} toolUseParts
+ * @param {MessageContentToolResult[]} toolResults
+ * @param {{recordBeforeCompaction?: boolean}} [options] Keep the original tool results in the event stream before resetting the conversation.
+ */
+function applyToolResults(
+  { stateManager, subagentManager },
+  toolUseParts,
+  toolResults,
+  { recordBeforeCompaction = false } = {},
+) {
+  const report = subagentManager.completeSubagentReport(
     toolUseParts,
     toolResults,
     stateManager.getMessages(),
   );
-  if (result.state.type === "replaceMessages") {
-    stateManager.replaceMessages(result.state.messages);
+  if (report) {
+    stateManager.replaceMessages(report.messages);
+    stateManager.appendMessage(report.newMessage, {
+      kind: "subagent_report",
+      memoryPath: report.memoryPath,
+    });
+    return true;
   }
 
-  if (result.newMessage) {
-    stateManager.appendMessages([result.newMessage]);
-  } else {
-    stateManager.appendMessages([{ role: "user", content: toolResults }]);
+  const compactToolUses = toolUseParts.filter(
+    (toolUse) => toolUse.toolName === compactContextToolName,
+  );
+  const systemMessage = stateManager.getMessageAt(0);
+  const firstCompaction = compactToolUses.at(0);
+  const firstResult = toolResults.find(
+    (result) => result.toolUseId === firstCompaction?.toolUseId,
+  );
+  const compacted =
+    firstCompaction && systemMessage && firstResult && !firstResult.isError;
+
+  if (recordBeforeCompaction || !compacted) {
+    const results = compactToolUses.flatMap((toolUse) => {
+      const result = toolResults.find(
+        (candidate) => candidate.toolUseId === toolUse.toolUseId,
+      );
+      if (!result || result.isError) return [];
+      return [
+        {
+          toolUseId: toolUse.toolUseId,
+          memoryPath: getMemoryPath(toolUse),
+          applied: Boolean(compacted && result === firstResult),
+        },
+      ];
+    });
+    stateManager.appendMessage(
+      { role: "user", content: toolResults },
+      results.length ? { kind: "compaction_results", results } : undefined,
+    );
   }
+
+  if (!compacted) return false;
+  stateManager.replaceMessages([systemMessage]);
+  stateManager.appendMessage(
+    { role: "user", content: firstResult.content },
+    {
+      kind: "compaction",
+      memoryPath: getMemoryPath(firstCompaction),
+    },
+  );
+  return true;
 }
 
-/**
- * If compact_context was called successfully, discard the prior conversation
- * (keeping only the system prompt) and append the tool result as a standard
- * user message so the model can resume from the reloaded memory file.
- * @param {StateManager} stateManager
- * @param {MessageContentToolUse[]} toolUseParts
- * @param {MessageContentToolResult[]} toolResults
- * @returns {boolean} true if compact was applied
- */
-function applyCompactContextIfCalled(stateManager, toolUseParts, toolResults) {
-  const compactToolUse = toolUseParts.find(
-    (t) => t.toolName === compactContextToolName,
-  );
-  if (!compactToolUse) return false;
-
-  const compactResult = toolResults.find(
-    (r) => r.toolUseId === compactToolUse.toolUseId,
-  );
-  if (!compactResult || compactResult.isError) return false;
-
-  const systemMessage = stateManager.getMessageAt(0);
-  if (!systemMessage) return false;
-
-  stateManager.replaceMessages([systemMessage]);
-  stateManager.appendMessages([
-    { role: "user", content: compactResult.content },
-  ]);
-  return true;
+/** @param {MessageContentToolUse} toolUse */
+function getMemoryPath(toolUse) {
+  return /** @type {CompactContextInput} */ (toolUse.input).memoryPath;
 }
 
 /**

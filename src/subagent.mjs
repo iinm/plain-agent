@@ -147,54 +147,24 @@ export function createSubagentManager(agentRoles, handlers) {
   }
 
   /**
-   * Process tool results and update state based on special tools.
+   * Complete a successful subagent report and return the conversation to restore.
    * @param {MessageContentToolUse[]} toolUseParts
    * @param {MessageContentToolResult[]} toolResults
    * @param {Message[]} messages
-   * @returns {{ state: { type: "unchanged" } | { type: "replaceMessages", messages: Message[] }, newMessage: Message | undefined }}
-   *   - state: Whether the caller must replace its messages
-   *   - newMessage: The user message to add, or undefined if tool results should be added directly
    */
-  function processToolResults(toolUseParts, toolResults, messages) {
-    const reportSubagentToolUse = toolUseParts.find(
+  function completeSubagentReport(toolUseParts, toolResults, messages) {
+    const reportToolUse = toolUseParts.find(
       (toolUse) => toolUse.toolName === switchToMainAgentToolName,
     );
+    if (!reportToolUse) return undefined;
 
-    if (reportSubagentToolUse) {
-      const reportResult = toolResults.find(
-        (res) => res.toolUseId === reportSubagentToolUse.toolUseId,
-      );
-      if (!reportResult) {
-        return { state: { type: "unchanged" }, newMessage: undefined };
-      }
-      return handleSubagentReport(
-        reportSubagentToolUse,
-        reportResult,
-        messages,
-      );
-    }
-
-    return { state: { type: "unchanged" }, newMessage: undefined };
-  }
-
-  /**
-   * Handle the result of a subagent reporting back.
-   * On success, truncates conversation history back to the switch point
-   * and converts the report into a standard user message.
-   * @param {MessageContentToolUse} reportToolUse
-   * @param {MessageContentToolResult} reportResult
-   * @param {Message[]} messages
-   * @returns {{ state: { type: "unchanged" } | { type: "replaceMessages", messages: Message[] }, newMessage: Message | undefined }}
-   */
-  function handleSubagentReport(reportToolUse, reportResult, messages) {
-    if (reportResult.isError) {
-      return { state: { type: "unchanged" }, newMessage: undefined };
-    }
+    const reportResult = toolResults.find(
+      (res) => res.toolUseId === reportToolUse.toolUseId,
+    );
+    if (!reportResult || reportResult.isError) return undefined;
 
     const currentSubagent = subagents.pop();
-    if (!currentSubagent) {
-      return { state: { type: "unchanged" }, newMessage: undefined };
-    }
+    if (!currentSubagent) return undefined;
 
     handlers.onSubagentSwitched(subagents.at(-1) ?? null);
 
@@ -230,8 +200,9 @@ export function createSubagentManager(agentRoles, handlers) {
     };
 
     return {
-      state: { type: "replaceMessages", messages: truncatedMessages },
+      messages: truncatedMessages,
       newMessage,
+      memoryPath: reportInput.memoryPath,
     };
   }
 
@@ -301,7 +272,7 @@ export function createSubagentManager(agentRoles, handlers) {
   return {
     switchToSubagent,
     switchToMainAgent,
-    processToolResults,
+    completeSubagentReport,
     isSubagentActive,
     getActiveSubagent,
     getState,
