@@ -1,7 +1,6 @@
 /**
  * @import { Readable } from "node:stream"
  * @import { SandboxConfig } from "./config"
- * @import { ResolvedToolPath } from "./toolInputValidator.mjs"
  */
 
 import { spawn } from "node:child_process";
@@ -15,8 +14,8 @@ import {
   isGitManaged,
   isGitManagedExitStatus,
 } from "./gitManaged.mjs";
+import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
 import { sandboxCommand } from "./sandboxCommand.mjs";
-import { resolveRealPath } from "./toolInputValidator.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 const PROCESS_TIMEOUT_MS = 5 * 60 * 1000;
@@ -55,6 +54,10 @@ git_status=$?
 printf '%s\\000%s\\000%s\\000' "$working_dir" "$real_path" "$git_status"
 `;
 
+/**
+ * Filesystem facts for a path, collected in the filesystem used for I/O.
+ * @typedef {{ workingDir: string, realPath: string, gitManaged: boolean }} ResolvedToolPath
+ */
 /** @typedef {{ key: "filePath" | "memoryPath", within?: string }} FileTargetSpec */
 /** @typedef {ResolvedToolPath & { inputPath: string }} FileTargetPath */
 /**
@@ -218,7 +221,7 @@ function resolveLocalPath(inputPath) {
   const existing = noThrowSync(() => realpathSync(inputPath));
   const realPath =
     existing instanceof Error
-      ? resolveRealPath(path.resolve(workingDir, inputPath))
+      ? resolveHostRealPath(path.resolve(workingDir, inputPath))
       : existing;
   if (!realPath) throw new Error("Could not resolve the file path");
   return { workingDir, realPath, gitManaged: isGitManaged(realPath) };

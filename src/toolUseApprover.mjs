@@ -1,7 +1,6 @@
 /**
  * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
- * @import { FileTargetPath } from "./fileAccess.mjs"
- * @import { ResolvedToolPath } from "./toolInputValidator.mjs"
+ * @import { FileTargetPath, ResolvedToolPath } from "./fileAccess.mjs"
  * @import { MessageContentToolUse } from './model'
  */
 

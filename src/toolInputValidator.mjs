@@ -1,6 +1,8 @@
-/** @import { ApprovalPath } from "./tool" */
+/**
+ * @import { ApprovalPath } from "./tool"
+ * @import { ResolvedToolPath } from "./fileAccess.mjs"
+ */
 
-import fs from "node:fs";
 import path from "node:path";
 import {
   AGENT_MEMORY_DIR,
@@ -9,7 +11,7 @@ import {
   CLAUDE_CODE_PLUGIN_DIR,
 } from "./env.mjs";
 import { isGitManaged } from "./gitManaged.mjs";
-import { noThrowSync } from "./utils/noThrow.mjs";
+import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
 
 const BUILTIN_ALLOWED_PATHS = [
   AGENT_MEMORY_DIR,
@@ -18,11 +20,6 @@ const BUILTIN_ALLOWED_PATHS = [
 ];
 
 /** @typedef {{ reason: string, path?: ApprovalPath }} UnsafeToolInput */
-
-/**
- * Filesystem facts for an existing file, collected where it will be read.
- * @typedef {{ workingDir: string, realPath: string, gitManaged: boolean }} ResolvedToolPath
- */
 
 /**
  * Apply path policy using facts from the filesystem that will serve the read.
@@ -106,44 +103,6 @@ export function findUnsafeToolInput(
 }
 
 /**
- * @param {string} absPath
- * @returns {string | undefined}
- */
-export function resolveRealPath(absPath) {
-  let currentPath = absPath;
-  const missingPathParts = [];
-
-  while (true) {
-    const realPathResult = noThrowSync(() => fs.realpathSync(currentPath));
-    if (!(realPathResult instanceof Error)) {
-      return path.resolve(realPathResult, ...missingPathParts);
-    }
-
-    if (
-      /** @type {NodeJS.ErrnoException} */ (realPathResult).code !== "ENOENT"
-    ) {
-      return undefined;
-    }
-
-    const stats = noThrowSync(() => fs.lstatSync(currentPath));
-    if (!(stats instanceof Error)) {
-      return undefined;
-    }
-    if (/** @type {NodeJS.ErrnoException} */ (stats).code !== "ENOENT") {
-      return undefined;
-    }
-
-    const parentPath = path.dirname(currentPath);
-    if (parentPath === currentPath) {
-      return undefined;
-    }
-
-    missingPathParts.unshift(path.basename(currentPath));
-    currentPath = parentPath;
-  }
-}
-
-/**
  * @param {string} arg
  * @param {string[]} [allowedPaths=[]] - Additional allowed paths (outside working directory)
  * @param {boolean} [allowGitUnmanagedFiles=false] - Allow access to git-unmanaged files
@@ -220,7 +179,7 @@ function findUnsafeRawItem(
   allowGitUnmanagedFiles = false,
 ) {
   const workingDir = process.cwd();
-  const realPath = resolveRealPath(path.resolve(workingDir, arg));
+  const realPath = resolveHostRealPath(path.resolve(workingDir, arg));
   return validateResolvedPath(
     arg,
     workingDir,

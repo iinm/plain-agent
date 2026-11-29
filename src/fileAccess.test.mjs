@@ -7,6 +7,61 @@ import { it } from "node:test";
 import { createFileAccess, createFileTargetResolver } from "./fileAccess.mjs";
 import { createReadFileTool } from "./tools/readFile.mjs";
 
+it("resolves real paths consistently in local and sandbox file access", async (t) => {
+  // given: regular files, directory symlinks, and a dangling symlink.
+  const temporaryDirectory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "plain-path-"),
+  );
+  t.after(() => fs.rm(temporaryDirectory, { recursive: true, force: true }));
+  const directory = await fs.realpath(temporaryDirectory);
+  const docs = path.join(directory, "docs");
+  const existingPath = path.join(docs, "notes.txt");
+  await fs.mkdir(docs);
+  await fs.writeFile(existingPath, "notes");
+  await fs.symlink("docs/notes.txt", path.join(directory, "file-link"));
+  await fs.symlink("docs", path.join(directory, "directory-link"));
+  await fs.symlink("missing", path.join(directory, "dangling-link"));
+
+  const resolveLocal = createFileTargetResolver(createFileAccess());
+  const resolveSandbox = createFileTargetResolver(
+    createFileAccess({ command: "env" }),
+  );
+  const cases = [
+    ["docs/notes.txt", existingPath],
+    ["docs/new/notes.txt", path.join(docs, "new", "notes.txt")],
+    ["file-link", existingPath],
+    ["directory-link/new/notes.txt", path.join(docs, "new", "notes.txt")],
+  ];
+
+  await Promise.all(
+    cases.map(async ([name, expectedPath]) => {
+      // when:
+      const filePath = path.join(directory, name);
+      const [local, sandbox] = await Promise.all([
+        resolveLocal({ filePath }),
+        resolveSandbox({ filePath }),
+      ]);
+
+      // then:
+      assert.equal(local.realPath, expectedPath, `local: ${name}`);
+      assert.equal(sandbox.realPath, expectedPath, `sandbox: ${name}`);
+    }),
+  );
+
+  // when/then: invalid paths are rejected by both backends.
+  for (const name of [
+    "dangling-link",
+    "dangling-link/notes.txt",
+    "docs/notes.txt/child",
+  ]) {
+    const filePath = path.join(directory, name);
+    await Promise.all([
+      assert.rejects(resolveLocal({ filePath })),
+      assert.rejects(resolveSandbox({ filePath })),
+    ]);
+  }
+});
+
 it("applies the same Git ignore rules in local and sandbox file access", async (t) => {
   // given: a Git worktree whose directory name ends in a space.
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "plain-git-"));

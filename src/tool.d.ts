@@ -1,4 +1,8 @@
-import type { FileTarget, FileTargetPath } from "./fileAccess.mjs";
+import type {
+  FileTarget,
+  FileTargetPath,
+  ResolvedToolPath,
+} from "./fileAccess.mjs";
 import type { MessageContentToolUse } from "./model";
 
 export type Tool = {
@@ -128,7 +132,7 @@ export type ToolUseApprover = {
   /** Check a preview read without consuming an approval, using sandbox facts when supplied. */
   canAutoApproveFileRead: (
     filePath: string,
-    target?: import("./toolInputValidator.mjs").ResolvedToolPath,
+    target?: ResolvedToolPath,
   ) => boolean;
   resetApprovalCount: () => void;
 };
