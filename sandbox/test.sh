@@ -11,8 +11,9 @@ minial_dockerfile=examples/minimal/Dockerfile
 
 on_exit() {
   status=$?
-  # shellcheck disable=2046
-  kill $(jobs -p) &> /dev/null || true
+  if test -n "${network_listener:-}"; then
+    docker rm -f "$network_listener" > /dev/null || true
+  fi
   return "$status"
 }
 
@@ -52,6 +53,11 @@ out=$(plain-sandbox --no-such-option 3>&1 1>/dev/null 2>&3) || status=$?
 test "$status" -ne 0
 grep -qE "^Error: Unknown option: --no-such-option" <<< "$out"
 
+
+# Allow time for Docker exec to start on VM-backed runners.
+plain-sandbox() {
+  command plain-sandbox --keep-alive 60 "$@"
+}
 
 echo "case: run basic command with minimal Dockerfile"
 # when/then:
@@ -234,91 +240,59 @@ plain-sandbox --allow-write --dockerfile "$minial_dockerfile" --rebuild touch te
 rm -f test
 
 
+# Run the listener on the Docker host, which is a Linux VM on macOS.
+network_listener=$(docker run --detach --rm --network host busybox:1.37.0 \
+  sh -c 'mkdir -p /www && echo ok > /www/index.html && exec httpd -f -p 18080 -h /www')
+for attempt in {1..10}; do
+  if docker exec "$network_listener" wget -q -O /dev/null http://127.0.0.1:18080/; then
+    break
+  fi
+  if test "$attempt" -eq 10; then
+    docker logs "$network_listener" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
 echo "case: network is disabled by default"
-# given:
-if test "$(uname)" = "Darwin"; then
-  nc -l 18080 &> /dev/null &
-else
-  nc -l -p 18080 &> /dev/null &
-fi
-nc_pid=$!
 # when:
+status=0
 out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild busybox nc -w 2 host.docker.internal 18080 < /dev/null 2>&1) || status=$?
 # then:
 test "$status" -ne 0
 grep -qE "nc: bad address" <<< "$out"
-# cleanup:
-if lsof -i:18080 | grep -q "$nc_pid"; then
-  kill "$nc_pid"
-fi
 
 
 echo "case: --allow-net allows access to domain but only 443"
-# given:
-if test "$(uname)" = "Darwin"; then
-  nc -l 18080 &> /dev/null &
-else
-  nc -l -p 18080 &> /dev/null &
-fi
-nc_pid=$!
 # when:
+status=0
 out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --allow-net host.docker.internal busybox nc -w 2 host.docker.internal 18080 < /dev/null 2>&1) || status=$?
 # then:
+test "$status" -ne 0
 grep -qE "Connection refused" <<< "$out"
-# cleanup:
-if lsof -i:18080 | grep -q "$nc_pid"; then
-  kill "$nc_pid"
-fi
 
 
 echo "case: --allow-net allows access to host:port"
-# given:
-if test "$(uname)" = "Darwin"; then
-  nc -l 18080 &> /dev/null &
-else
-  nc -l -p 18080 &> /dev/null &
-fi
-nc_pid=$!
 # when:
 plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --allow-net host.docker.internal:18080 busybox nc -w 2 host.docker.internal 18080 < /dev/null
-# cleanup:
-if lsof -i:18080 | grep -q "$nc_pid"; then
-  kill "$nc_pid"
-fi
 
 
 echo "case: --allow-net allows access to a CIDR range"
 # given:
 docker_host_address=$(plain-sandbox --dockerfile "$minial_dockerfile" --allow-net 10.0.0.0/24 busybox ip route | grep default | cut -d' ' -f3)
-if test "$(uname)" = "Darwin"; then
-  nc -l 18080 &> /dev/null &
-else
-  nc -l -p 18080 &> /dev/null &
-fi
-nc_pid=$!
 # when/then:
 plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --allow-net "${docker_host_address%.*}.0/24:18080" busybox nc -w 2 "$docker_host_address" 18080 < /dev/null
-# cleanup:
-if lsof -i:18080 | grep -q "$nc_pid"; then
-  kill "$nc_pid"
-fi
 
 
 echo "case: --allow-net allows overlapping CIDR range and address"
 # given:
 docker_host_address=$(plain-sandbox --dockerfile "$minial_dockerfile" --allow-net 10.0.0.0/24 busybox ip route | grep default | cut -d' ' -f3)
-if test "$(uname)" = "Darwin"; then
-  nc -l 18080 &> /dev/null &
-else
-  nc -l -p 18080 &> /dev/null &
-fi
-nc_pid=$!
 # when/then:
 plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --allow-net "${docker_host_address%.*}.0/24:18080,${docker_host_address}:18080" busybox nc -w 2 "$docker_host_address" 18080 < /dev/null
-# cleanup:
-if lsof -i:18080 | grep -q "$nc_pid"; then
-  kill "$nc_pid"
-fi
+
+
+docker rm -f "$network_listener" > /dev/null
+network_listener=
 
 
 echo "case: --allow-net 0.0.0.0/0 allows access to any destination"
@@ -348,16 +322,17 @@ test "$(grep -c "connection refused" <<< "$out")" -eq 2
 
 echo "case: reuse existing container (image and container reuse on second run)"
 # given:
-plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 5 --verbose true &> /dev/null
+plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 15 --verbose true &> /dev/null
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 5 --verbose true 2>&1)
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 15 --verbose true 2>&1)
 # then:
 grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Container is already running. Reusing" <<< "$out"
 # given:
-sleep 5
+# The watchdog checks for idle containers every five seconds.
+sleep 20
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 5 --verbose true 2>&1)
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 15 --verbose true 2>&1)
 # then:
 grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Stopping any existing container:" <<< "$out"
