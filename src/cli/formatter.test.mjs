@@ -144,7 +144,7 @@ describe("formatToolUse", () => {
     }
   });
 
-  it("escapes controls in file paths and frames multiline write content", async () => {
+  it("escapes controls while preserving the indentation of write content", async () => {
     // given:
     const input = {
       filePath: `notes${ESC}[2J\nnext.txt`,
@@ -166,8 +166,8 @@ describe("formatToolUse", () => {
         "write_file",
         'filePath: "notes\\u001b[2J\\nnext.txt"',
         "content:",
-        "  | first",
-        "  | \tsecond\\u000d\\u001b[K\\u202e",
+        "first",
+        "\tsecond\\u000d\\u001b[K\\u202e",
       ].join("\n"),
     );
   });
@@ -429,11 +429,11 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         `path: ${JSON.stringify(tmpFilePath)}`,
         "patch:",
-        `  | REPLACE abc 3:${lineHash("charlie")}-4:${lineHash("delta")}`,
-        "  | - charlie",
-        "  | - delta",
-        "  | + first new",
-        "  | + second new",
+        `REPLACE abc 3:${lineHash("charlie")}-4:${lineHash("delta")}`,
+        "- charlie",
+        "- delta",
+        "+ first new",
+        "+ second new",
       ].join("\n"),
     );
   });
@@ -456,8 +456,8 @@ describe("formatToolUse (patch_file)", () => {
     });
 
     // then:
-    assert.ok(stripAnsi(output).includes("  | - \toriginal\\u001b[2J"));
-    assert.ok(stripAnsi(output).includes("  | + \treplacement\\u001b[K"));
+    assert.ok(stripAnsi(output).includes("\n- \toriginal\\u001b[2J"));
+    assert.ok(stripAnsi(output).includes("\n+ \treplacement\\u001b[K"));
   });
 
   it("renders multiple blocks including a multi-line insert", async () => {
@@ -483,12 +483,12 @@ describe("formatToolUse (patch_file)", () => {
     const stripped = stripAnsi(output);
     assert.ok(
       stripped.includes(
-        `REPLACE a1a 1:${lineHash("one")}-1:${lineHash("one")}\n  | - one\n  | + first new`,
+        `REPLACE a1a 1:${lineHash("one")}-1:${lineHash("one")}\n- one\n+ first new`,
       ),
     );
     assert.ok(
       stripped.includes(
-        `INSERT_AFTER a1a 5:${lineHash("five")}\n  | + appended A\n  | + appended B`,
+        `INSERT_AFTER a1a 5:${lineHash("five")}\n+ appended A\n+ appended B`,
       ),
     );
   });
@@ -528,13 +528,13 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         `path: ${JSON.stringify(tmpFilePath)}`,
         "patch:",
-        `  | REPLACE abc 1:${lineHash("alpha")}-5:${lineHash("echo")}`,
-        "  |   alpha",
-        "  |   bravo",
-        "  | - charlie",
-        "  | + CHARLIE",
-        "  |   delta",
-        "  |   echo",
+        `REPLACE abc 1:${lineHash("alpha")}-5:${lineHash("echo")}`,
+        "  alpha",
+        "  bravo",
+        "- charlie",
+        "+ CHARLIE",
+        "  delta",
+        "  echo",
       ].join("\n"),
     );
   });
@@ -564,10 +564,10 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         `path: ${JSON.stringify(tmpFilePath)}`,
         "patch:",
-        `  | REPLACE abc 1:${lineHash("one")}-3:${lineHash("three")}`,
-        "  |   one",
-        "  |   two",
-        "  |   three",
+        `REPLACE abc 1:${lineHash("one")}-3:${lineHash("three")}`,
+        "  one",
+        "  two",
+        "  three",
       ].join("\n"),
     );
   });
@@ -594,8 +594,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         `path: ${JSON.stringify(tmpFilePath)}`,
         "patch:",
-        `  | REPLACE a2a 2:${lineHash("drop me")}-2:${lineHash("drop me")}`,
-        "  | - drop me",
+        `REPLACE a2a 2:${lineHash("drop me")}-2:${lineHash("drop me")}`,
+        "- drop me",
       ].join("\n"),
     );
   });
@@ -636,9 +636,9 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         `path: ${JSON.stringify(tmpFilePath)}`,
         "patch:",
-        `  | REPLACE abc 2:${lineHash("")}-2:${lineHash("")}`,
-        "  | - ",
-        "  | + bravo",
+        `REPLACE abc 2:${lineHash("")}-2:${lineHash("")}`,
+        "- ",
+        "+ bravo",
       ].join("\n"),
     );
   });
@@ -676,7 +676,7 @@ describe("formatToolUse (patch_file)", () => {
     const patch = [
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
       "first new",
-      "second new",
+      `\tsecond new${ESC}[K`,
     ].join("\n");
 
     // when: filePath does not exist on disk
@@ -688,16 +688,10 @@ describe("formatToolUse (patch_file)", () => {
     });
 
     // then: shows the submitted patch without original lines
-    const stripped = stripAnsi(output);
-    assert.ok(
-      stripped.startsWith('patch_file\npath: "does/not/exist.mjs"\npatch:\n'),
+    assert.equal(
+      stripAnsi(output),
+      `patch_file\npath: "does/not/exist.mjs"\npatch:\n${patch.replace(ESC, "\\u001b")}`,
     );
-    assert.ok(
-      stripped.includes(
-        `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
-      ),
-    );
-    assert.ok(stripped.includes("  | first new\n  | second new"));
   });
 
   it("falls back to verbatim highlight when the patch fails to parse", async () => {
@@ -719,8 +713,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "  | REPLACE abc 1-1",
-        "  | new",
+        "REPLACE abc 1-1",
+        "new",
       ].join("\n"),
     );
   });
@@ -744,8 +738,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "  | plain text",
-        "  | with no markers",
+        "plain text",
+        "with no markers",
       ].join("\n"),
     );
   });
@@ -775,7 +769,7 @@ describe("formatToolUse (patch_file)", () => {
     );
 
     // then: the removed line reflects the cached original "bravo", not disk.
-    assert.ok(stripAnsi(output).includes("- bravo\n  | + BRAVO!"));
+    assert.ok(stripAnsi(output).includes("\n- bravo\n+ BRAVO!"));
   });
 });
 

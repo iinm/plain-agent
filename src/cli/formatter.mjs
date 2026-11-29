@@ -154,7 +154,10 @@ export async function formatToolUse(toolUse, options = {}) {
     return [
       title,
       `filePath: ${formatToolPath(writeFileInput.filePath)}`,
-      `content:\n${indentToolInput(escapeTerminalText(String(writeFileInput.content), { preserveTabs: true }))}`,
+      "content:",
+      escapeTerminalText(String(writeFileInput.content), {
+        preserveTabs: true,
+      }),
     ].join("\n");
   }
 
@@ -169,7 +172,8 @@ export async function formatToolUse(toolUse, options = {}) {
     return [
       title,
       `path: ${formatToolPath(filePath)}`,
-      `patch:\n${indentToolInput(rendered)}`,
+      "patch:",
+      rendered,
     ].join("\n");
   }
 
@@ -874,16 +878,6 @@ function padCell(cell, targetWidth) {
 /** @param {unknown} filePath */
 function formatToolPath(filePath) {
   return escapeTerminalControls(JSON.stringify(filePath));
-}
-
-/** @param {string} text */
-function indentToolInput(text) {
-  return text
-    ? text
-        .split("\n")
-        .map((line) => `  | ${line}`)
-        .join("\n")
-    : "";
 }
 
 /**
