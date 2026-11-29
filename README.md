@@ -146,7 +146,9 @@ When a `sandbox` is set, path validation is skipped for sandboxed `exec_command`
 
 The sandbox wrapper handles `exec_command`, `tmux_command`, and built-in file operations. File tools validate paths and access files inside the sandbox. Relative paths are resolved from its working directory.
 
-On Linux, the bundled Docker wrapper `plain-sandbox` requires `flock`. Custom wrappers such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime) must forward arguments and standard streams without a TTY. Built-in file tools need `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` in the sandbox.
+The bundled Docker wrapper `plain-sandbox` requires `flock` on Linux hosts and inside its container image. If you use a custom Dockerfile, make sure it includes `flock` (typically from `util-linux`) and leave `/run/plain-sandbox` available for container management state.
+
+Custom wrappers such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime) must forward arguments and standard streams without a TTY. Built-in file tools need `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` in the sandbox.
 
 ```js
 {

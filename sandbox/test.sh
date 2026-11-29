@@ -320,24 +320,58 @@ test "$status" -ne 0
 test "$(grep -c "connection refused" <<< "$out")" -eq 2
 
 
-echo "case: reuse existing container (image and container reuse on second run)"
+echo "case: reuse the container and its watchdog, using the latest keep-alive"
 # given:
-plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 15 --verbose true &> /dev/null
+container=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-alive 10 hostname)
+watchdog=$(docker top "$container" -eo pid,args | awk '$0 ~ /\/sandbox\/bin\/plain-sandbox start_sandbox_runtime( |$)/ { print $1 }')
+test -n "$watchdog"
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 15 --verbose true 2>&1)
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 30 --verbose hostname 2>&1)
 # then:
 grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Container is already running. Reusing" <<< "$out"
-# given:
-# The watchdog checks for idle containers every five seconds.
+grep -Fxq "$container" <<< "$out"
+test "$(docker top "$container" -eo pid,args | awk '$0 ~ /\/sandbox\/bin\/plain-sandbox start_sandbox_runtime( |$)/ { print $1 }')" = "$watchdog"
+
 sleep 20
+docker inspect --type container "$container" > /dev/null
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 15 --verbose true 2>&1)
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 5 \
+  bash -ec 'test ! -r /run/plain-sandbox/activity; test ! -w /run/plain-sandbox/activity; sleep 11; hostname')
+# then:
+test "$out" = "$container"
+for _ in $(seq 20); do
+  docker inspect --type container "$container" > /dev/null 2>&1 || break
+  sleep 1
+done
+if docker inspect --type container "$container" > /dev/null 2>&1; then
+  echo "Container did not stop after the keep-alive changed to 5 seconds" >&2
+  exit 1
+fi
+
+# when:
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --verbose hostname 2>&1)
 # then:
 grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Stopping any existing container:" <<< "$out"
 grep -qE "Remove any existing network:" <<< "$out"
+grep -Fxq "$container" <<< "$out" && exit 1
 
+
+echo "case: stop the container if its idle monitor cannot be initialized"
+# given:
+blocked_state_path=$(mktemp)
+status=0
+# when:
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --verbose \
+  --mount-readonly "$blocked_state_path:/run/plain-sandbox" true 2>&1) || status=$?
+rm -f "$blocked_state_path"
+# then:
+test "$status" -ne 0
+grep -Fq "Error: Could not initialize sandbox idle monitoring" <<< "$out"
+container=$(sed -n 's/.*Stopping any existing container: //p' <<< "$out")
+test -n "$container"
+docker inspect --type container "$container" > /dev/null 2>&1 && exit 1
 
 echo "case: --rebuild forces image rebuild even if it already exists"
 # given:
