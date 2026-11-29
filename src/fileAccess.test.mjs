@@ -107,6 +107,42 @@ it("applies the same Git ignore rules in local and sandbox file access", async (
   );
 });
 
+it("uses one wrapper call for each prepared read and write", async (t) => {
+  // given: a wrapper that records its invocations.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "plain-file-io-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const calls = path.join(directory, "calls.log");
+  const files = createFileAccess({
+    command: "sh",
+    args: [
+      "-c",
+      'echo call >> "$1" && shift && exec "$@"',
+      "test-wrapper",
+      calls,
+    ],
+  });
+  const parent = path.join(directory, "new folder");
+  const filePath = path.join(parent, "literal $name.txt");
+  const content = "first line\nsecond line\n";
+
+  // when: writing a file and creating its parent.
+  await files.writeFile(filePath, content, { createParents: true });
+
+  // then:
+  assert.equal(await fs.readFile(calls, "utf8"), "call\n");
+  assert.equal(await fs.readFile(filePath, "utf8"), content);
+
+  // when: reading the file with a byte limit.
+  const bytes = await files.readFile(filePath, Buffer.byteLength(content));
+
+  // then:
+  assert.equal(await fs.readFile(calls, "utf8"), "call\ncall\n");
+  assert.equal(bytes.toString("utf8"), content);
+
+  // when/then: a bounded read rejects a directory.
+  await assert.rejects(files.readFile(parent, 100), /Expected a regular file/);
+});
+
 it("returns a read_file error when the sandbox times out before yielding a line", async (t) => {
   // given: the wrapper stays open without sending file data.
   const files = createFileAccess({

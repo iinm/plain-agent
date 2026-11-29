@@ -365,7 +365,7 @@ describe("auto-approval", () => {
       command: "sh",
       args: [
         "-c",
-        'if [ "$1" = cat ]; then exec sleep 30; fi; exec "$@"',
+        'if [ "$1" = sh ] && [ "$4" = plain-agent-read-file ]; then exec sleep 30; fi; exec "$@"',
         "test-wrapper",
       ],
     };

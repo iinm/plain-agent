@@ -54,6 +54,18 @@ git_status=$?
 printf '%s\\000%s\\000%s\\000' "$working_dir" "$real_path" "$git_status"
 `;
 
+const READ_REGULAR_SANDBOX_FILE = `
+if ! test -f "$1"; then
+  printf 'Expected a regular file: %s\\n' "$1" >&2
+  exit 1
+fi
+exec cat -- "$1"
+`;
+
+const WRITE_SANDBOX_FILE_WITH_PARENTS = `
+mkdir -p -- "$1" </dev/null && exec tee -- "$2"
+`;
+
 /**
  * Filesystem facts for a path, collected in the filesystem used for I/O.
  * @typedef {{ workingDir: string, realPath: string, gitManaged: boolean }} ResolvedToolPath
@@ -404,9 +416,9 @@ function sandboxFileAccess(sandbox, env) {
     return { child, result, stop };
   }
 
-  /** @param {string} command @param {string[]} args @param {string} [content] @param {AbortSignal} [signal] */
-  async function run(command, args, content, signal) {
-    const { child, result } = start(command, args, signal);
+  /** @param {string} command @param {string[]} args @param {string} content */
+  async function run(command, args, content) {
+    const { child, result } = start(command, args);
     child.stdout.resume();
 
     // Observe stdin errors even when the wrapper exits before reading input.
@@ -486,14 +498,31 @@ function sandboxFileAccess(sandbox, env) {
     async readStream(filePath, useStream, maxBytes, signal) {
       // cat interprets a lone "-" as stdin even after "--".
       const operand = filePath === "-" ? "./-" : filePath;
-      if (maxBytes !== undefined && maxBytes !== Number.POSITIVE_INFINITY)
-        await run("test", ["-f", operand], undefined, signal);
+      if (maxBytes !== undefined && maxBytes !== Number.POSITIVE_INFINITY) {
+        return await readCommand(
+          "sh",
+          ["-c", READ_REGULAR_SANDBOX_FILE, "plain-agent-read-file", operand],
+          useStream,
+          signal,
+        );
+      }
       return await readCommand("cat", ["--", operand], useStream, signal);
     },
     async writeFile(filePath, content, { createParents = false } = {}) {
       const operand = filePath === "-" ? "./-" : filePath;
-      if (createParents)
-        await run("mkdir", ["-p", "--", path.dirname(operand)]);
+      if (createParents) {
+        return await run(
+          "sh",
+          [
+            "-c",
+            WRITE_SANDBOX_FILE_WITH_PARENTS,
+            "plain-agent-write-file",
+            path.dirname(operand),
+            operand,
+          ],
+          content,
+        );
+      }
       await run("tee", ["--", operand], content);
     },
   };
