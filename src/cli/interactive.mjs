@@ -464,19 +464,24 @@ export function startInteractiveSession({
           const { manualApprovals, toolUseCount } = event;
           const hasMixedApprovals =
             manualApprovals.length > 0 && manualApprovals.length < toolUseCount;
-          let heading = "Manual approval required";
+          const approvalsToExplain = hasMixedApprovals
+            ? manualApprovals
+            : manualApprovals.filter(({ reason, path }) => reason || path);
           if (manualApprovals.length === 0) {
-            heading += " (auto-approval paused)";
+            console.log(`\n${styleText("bold", "Auto-approval paused")}`);
           } else if (hasMixedApprovals) {
-            heading += ` for ${manualApprovals.length} of ${toolUseCount} tool calls`;
+            console.log(
+              `\n${styleText("bold", `${manualApprovals.length} of ${toolUseCount} tool calls require approval`)}`,
+            );
+          } else if (approvalsToExplain.length > 0) {
+            console.log();
           }
-          console.log(`\n${styleText("bold", heading)}`);
           for (const {
             callNumber,
             toolName,
             reason,
             path,
-          } of manualApprovals) {
+          } of approvalsToExplain) {
             const detail = reason ? ` — ${escapeTerminalControls(reason)}` : "";
             console.log(
               `  #${callNumber} ${escapeTerminalControls(toolName)}${detail}`,
