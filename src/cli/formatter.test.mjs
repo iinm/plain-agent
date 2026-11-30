@@ -861,7 +861,7 @@ describe("printMessage", () => {
     assert.deepEqual(
       log.mock.calls.map(({ arguments: args }) => stripAnsi(args.join(" "))),
       [
-        "\nTool use:",
+        "\nTool use #1:",
         [
           "Warning: Patch diff timed out; showing the submitted patch only.",
           "patch_file",
@@ -870,7 +870,7 @@ describe("printMessage", () => {
           header,
           "slow change",
         ].join("\n"),
-        "\nTool use:",
+        "\nTool use #2:",
         [
           "patch_file",
           'path: "fast.txt"',

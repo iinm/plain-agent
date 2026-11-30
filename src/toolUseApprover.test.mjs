@@ -107,8 +107,7 @@ describe("createToolUseApprover", () => {
     // when/then:
     assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
       action: "ask",
-      reason:
-        "Matched approval rule has an invalid action (default action is ask)",
+      reason: "Invalid approval rule action (default: ask)",
     });
   });
 

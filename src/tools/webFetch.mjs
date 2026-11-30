@@ -175,7 +175,7 @@ export function createWebFetchTool(config) {
         return undefined;
       }
       const hostname = extractHostname(url);
-      return `Blocked by allowedDomains: \`${hostname}\` is not in the allow list.`;
+      return `Blocked by allowedDomains: ${hostname}`;
     },
   };
 }

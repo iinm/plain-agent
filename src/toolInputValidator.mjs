@@ -99,7 +99,7 @@ export function findUnsafeToolInput(
     return undefined;
   }
 
-  return { reason: `unsupported input type: ${typeof input}` };
+  return { reason: `Unsupported input type: ${typeof input}` };
 }
 
 /**
@@ -211,7 +211,7 @@ function validateResolvedPath(
   };
   if (!realPath) {
     return {
-      reason: "cannot resolve path (broken or circular symlink)",
+      reason: "Unresolved path (broken or circular symlink)",
       path: approvalPath,
     };
   }
@@ -223,7 +223,7 @@ function validateResolvedPath(
   // This check must happen before allowedPaths check for security
   if (arg.split(path.sep).includes("..")) {
     return {
-      reason: "path traversal (..) is not allowed",
+      reason: "Path traversal (..)",
       path: approvalPath,
     };
   }
@@ -233,7 +233,7 @@ function validateResolvedPath(
   // code.
   if (isInsideGitDirectory(realPath) || isInsideGitDirectory(absPath)) {
     return {
-      reason: "path is inside the .git directory",
+      reason: ".git directory",
       path: approvalPath,
     };
   }
@@ -249,7 +249,7 @@ function validateResolvedPath(
   // or config files even when explicitly listed in allowedPaths.
   if (isInsideProjectMetadataDir(realPath, workingDir)) {
     return {
-      reason: `path is inside the project metadata directory (${AGENT_PROJECT_METADATA_DIR}/)`,
+      reason: `Project metadata directory (${AGENT_PROJECT_METADATA_DIR}/)`,
       path: approvalPath,
     };
   }
@@ -260,7 +260,7 @@ function validateResolvedPath(
     !isInUserAllowedPath(realPath, allowedPaths)
   ) {
     return {
-      reason: "path is outside the working directory and not in allowedPaths",
+      reason: "Outside allowed paths",
       path: approvalPath,
     };
   }
@@ -268,7 +268,7 @@ function validateResolvedPath(
   // Deny git-unmanaged files (outside git repo or git-ignored)
   if (!acceptsGitPath(realPath)) {
     return {
-      reason: "path is not managed by git (ignored or outside a repository)",
+      reason: "Not managed by Git",
       path: approvalPath,
     };
   }

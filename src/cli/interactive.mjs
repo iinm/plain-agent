@@ -471,7 +471,7 @@ export function startInteractiveSession({
             console.log(`\n${styleText("bold", "Auto-approval paused")}`);
           } else if (hasMixedApprovals) {
             console.log(
-              `\n${styleText("bold", `${manualApprovals.length} of ${toolUseCount} tool calls require approval`)}`,
+              `\n${styleText("bold", `Manual approval (${manualApprovals.length}/${toolUseCount})`)}`,
             );
           } else if (approvalsToExplain.length > 0) {
             console.log();
@@ -482,17 +482,19 @@ export function startInteractiveSession({
             reason,
             path,
           } of approvalsToExplain) {
-            const detail = reason ? ` — ${escapeTerminalControls(reason)}` : "";
+            const detail = reason ? ` (${escapeTerminalControls(reason)})` : "";
             console.log(
-              `  #${callNumber} ${escapeTerminalControls(toolName)}${detail}`,
+              `#${callNumber} ${escapeTerminalControls(toolName)}${detail}`,
             );
             if (path) {
               const input = escapeTerminalControls(JSON.stringify(path.input));
-              const target =
-                path.resolved === undefined
-                  ? ""
-                  : ` → ${escapeTerminalControls(JSON.stringify(path.resolved))}`;
-              console.log(`     ${input}${target}`);
+              console.log(`  Path: ${input}`);
+              if (path.resolved !== undefined) {
+                const resolved = escapeTerminalControls(
+                  JSON.stringify(path.resolved),
+                );
+                console.log(`  Resolved: ${resolved}`);
+              }
             }
           }
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";

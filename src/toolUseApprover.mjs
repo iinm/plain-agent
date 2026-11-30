@@ -95,8 +95,7 @@ export function createToolUseApprover({
         return defaultAction === "ask"
           ? {
               action: "ask",
-              reason:
-                "Matched approval rule has an invalid action (default action is ask)",
+              reason: "Invalid approval rule action (default: ask)",
             }
           : { action: defaultAction };
       }
@@ -139,10 +138,10 @@ export function createToolUseApprover({
             allowGitUnmanagedFiles,
           );
     if (failure !== undefined) {
-      const reason = `Path validation failed: ${failure.reason}`;
       if (defaultAction === "ask") {
-        return { action: "ask", reason, path: failure.path };
+        return { action: "ask", reason: failure.reason, path: failure.path };
       }
+      const reason = `Path validation failed: ${failure.reason}`;
       return {
         action: defaultAction,
         reason: failure.path ? `${reason}: ${failure.path.input}` : reason,

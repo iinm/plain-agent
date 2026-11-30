@@ -20,7 +20,7 @@ describe("findUnsafeToolInput", () => {
     {
       desc: "unsafe string",
       arg: unsafePath,
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     { desc: "empty array", arg: [], expected: undefined },
     {
@@ -31,7 +31,7 @@ describe("findUnsafeToolInput", () => {
     {
       desc: "array with an unsafe item",
       arg: [safePath, unsafePath],
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     { desc: "empty object", arg: {}, expected: undefined },
     {
@@ -42,12 +42,12 @@ describe("findUnsafeToolInput", () => {
     {
       desc: "object with an unsafe nested value",
       arg: { a: [safePath, { b: unsafePath }] },
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "function (not allowed)",
       arg: () => {},
-      expected: "unsupported input type",
+      expected: "Unsupported input type",
     },
   ];
 
@@ -154,32 +154,32 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "file outside the project directory",
       arg: "/absolute/path",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     {
       desc: "parent directory traversal",
       arg: "../parent-file",
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "symlink to outside the project directory",
       arg: tmpSymlink,
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     {
       desc: "symlink in allowed directory (.agent/tmp) pointing outside",
       arg: symlinkInAllowedDir,
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     {
       desc: "broken symlink in allowed directory (.agent/tmp) pointing outside",
       arg: brokenSymlinkInAllowedDir,
-      expected: "cannot resolve path",
+      expected: "Unresolved path",
     },
     {
       desc: "broken symlink outside pointing outside",
       arg: brokenSymlinkOutside,
-      expected: "cannot resolve path",
+      expected: "Unresolved path",
     },
     {
       desc: "symlink in allowed directory pointing inside",
@@ -189,27 +189,27 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "nested symlink in allowed directory pointing outside (broken)",
       arg: nestedSymlinkInAllowedDir,
-      expected: "cannot resolve path",
+      expected: "Unresolved path",
     },
     {
       desc: "circular symlink in allowed directory",
       arg: circularSymlink,
-      expected: "cannot resolve path",
+      expected: "Unresolved path",
     },
     {
       desc: "safe path with unneeded parent directory reference",
       arg: `${AGENT_PROJECT_METADATA_DIR}/../${AGENT_PROJECT_METADATA_DIR}/memory/foo.md`,
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "parent directory traversal; start with safe path",
       arg: `${AGENT_PROJECT_METADATA_DIR}/../../parent-file`,
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "git ignored file",
       arg: "node_modules",
-      expected: "not managed by git",
+      expected: "Not managed by Git",
     },
 
     // The .git directory is always unsafe (hooks, config)
@@ -270,32 +270,32 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "git managed file under .plain-agent/sandbox",
       arg: `${AGENT_PROJECT_METADATA_DIR}/sandbox/run.sh`,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
     {
       desc: ".plain-agent/sandbox directory itself",
       arg: `${AGENT_PROJECT_METADATA_DIR}/sandbox`,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
     {
       desc: "git managed .plain-agent/config.json",
       arg: `${AGENT_PROJECT_METADATA_DIR}/config.json`,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
     {
       desc: "git ignored .plain-agent/config.local.json",
       arg: `${AGENT_PROJECT_METADATA_DIR}/config.local.json`,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
     {
       desc: "git managed .plain-agent/setup.sh",
       arg: `${AGENT_PROJECT_METADATA_DIR}/setup.sh`,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
     {
       desc: ".plain-agent directory itself",
       arg: AGENT_PROJECT_METADATA_DIR,
-      expected: "project metadata directory",
+      expected: "Project metadata directory",
     },
 
     // Non-path arguments containing ".." or "..." should be allowed
@@ -320,12 +320,12 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "@file pattern with parent traversal",
       arg: "@../parent-file",
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "@file pattern with absolute path outside",
       arg: "@/etc/passwd",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
 
     // --opt=val pattern
@@ -337,12 +337,12 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "--prefix= with parent traversal",
       arg: "--prefix=../parent-dir",
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "--prefix= with absolute path outside",
       arg: "--prefix=/tmp/foo",
-      expected: "not managed by git",
+      expected: "Not managed by Git",
     },
 
     // -X<val> pattern
@@ -354,17 +354,17 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "-o with parent traversal",
       arg: "-o../parent-file",
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "-o with absolute path outside",
       arg: "-o/tmp/out",
-      expected: "not managed by git",
+      expected: "Not managed by Git",
     },
     {
       desc: "-I with absolute include path outside",
       arg: "-I/usr/include",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
 
     // VAR=val pattern
@@ -376,18 +376,18 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "VAR=val with parent traversal",
       arg: "OUTPUT=../parent-file",
-      expected: "path traversal",
+      expected: "Path traversal",
     },
     {
       desc: "VAR=val with absolute path outside",
       arg: "OUTPUT=/etc/passwd",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     // cmake -DVAR=val: -D + VAR=/path → VAR=/path → /path (chained)
     {
       desc: "-D cmake define with absolute path outside",
       arg: "-DINSTALL_DIR=/etc",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     // A whole `bash -c` script string with a whitespace-containing key before `=`
     // must not be treated as VAR=val; it is validated as a working-dir path.
@@ -401,12 +401,12 @@ describe("findUnsafeToolInput for string inputs", () => {
     {
       desc: "file:// with absolute path outside",
       arg: "file:///etc/passwd",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     {
       desc: "file:// without absolute path (unsafe URI)",
       arg: "file://README.md",
-      expected: "outside the working directory",
+      expected: "Outside allowed paths",
     },
     {
       desc: "http:// URL is not a local path",
@@ -441,7 +441,7 @@ describe("findUnsafeToolInput for string inputs", () => {
     const reason = findUnsafeToolInput(targetPath, [], true);
 
     // then:
-    assertUnsafeReason(reason, "outside the working directory");
+    assertUnsafeReason(reason, "Outside allowed paths");
     assert.deepStrictEqual(reason?.path, {
       input: targetPath,
       resolved: path.join(await realpath("/tmp"), "new-file.txt"),
@@ -470,7 +470,7 @@ describe("allowedPaths parameter", () => {
       allowedPaths,
     );
     // then:
-    assertUnsafeReason(reason, "not managed by git");
+    assertUnsafeReason(reason, "Not managed by Git");
   });
 
   it("should block path outside git repo (directory itself) even when in allowedPaths", () => {
@@ -479,7 +479,7 @@ describe("allowedPaths parameter", () => {
     // when:
     const reason = findUnsafeToolInput("/tmp/allowed-test-dir", allowedPaths);
     // then:
-    assertUnsafeReason(reason, "not managed by git");
+    assertUnsafeReason(reason, "Not managed by Git");
   });
 
   it("should allow path outside git repo when allowGitUnmanagedFiles is true", () => {
@@ -505,7 +505,7 @@ describe("allowedPaths parameter", () => {
       allowedPaths,
     );
     // then
-    assertUnsafeReason(reason, "outside the working directory");
+    assertUnsafeReason(reason, "Outside allowed paths");
   });
 
   it("should return false when allowedPaths is empty", () => {
@@ -515,7 +515,7 @@ describe("allowedPaths parameter", () => {
     // when
     const reason = findUnsafeToolInput("/tmp/allowed-test-dir", allowedPaths);
     // then
-    assertUnsafeReason(reason, "outside the working directory");
+    assertUnsafeReason(reason, "Outside allowed paths");
   });
 
   it("should still allow built-in safe paths when allowedPaths is empty", () => {
@@ -535,7 +535,7 @@ describe("allowedPaths parameter", () => {
     // when
     const reason = findUnsafeToolInput(`${sandboxPath}/run.sh`, allowedPaths);
     // then: .plain-agent restriction takes priority over allowedPaths
-    assertUnsafeReason(reason, "project metadata directory");
+    assertUnsafeReason(reason, "Project metadata directory");
   });
 
   it("should block .. traversal even when target is in allowedPaths", () => {
@@ -547,7 +547,7 @@ describe("allowedPaths parameter", () => {
       allowedPaths,
     );
     // then: .. traversal is blocked before allowedPaths check
-    assertUnsafeReason(reason, "path traversal");
+    assertUnsafeReason(reason, "Path traversal");
   });
 
   it("should not allow partial prefix match (prefix attack prevention)", () => {
@@ -559,7 +559,7 @@ describe("allowedPaths parameter", () => {
       allowedPaths,
     );
     // then: path separator ensures exact prefix matching
-    assertUnsafeReason(reason, "outside the working directory");
+    assertUnsafeReason(reason, "Outside allowed paths");
   });
 
   it("should ignore relative paths in allowedPaths", () => {
@@ -569,7 +569,7 @@ describe("allowedPaths parameter", () => {
     // when
     const reason = findUnsafeToolInput(outsidePath, allowedPaths);
     // then: relative paths are skipped by path.isAbsolute() check, so access is denied
-    assertUnsafeReason(reason, "outside the working directory");
+    assertUnsafeReason(reason, "Outside allowed paths");
   });
 
   it("should ignore empty strings in allowedPaths", () => {
@@ -578,7 +578,7 @@ describe("allowedPaths parameter", () => {
     // when
     const reason = findUnsafeToolInput("tmp/some-file.txt", allowedPaths);
     // then: empty string should not allow arbitrary access
-    assertUnsafeReason(reason, "not managed by git");
+    assertUnsafeReason(reason, "Not managed by Git");
   });
 
   it("should block git-ignored path even when in allowedPaths", () => {
@@ -588,7 +588,7 @@ describe("allowedPaths parameter", () => {
     // when
     const reason = findUnsafeToolInput("node_modules", allowedPaths);
     // then: git-ignore check takes precedence over allowedPaths
-    assertUnsafeReason(reason, "not managed by git");
+    assertUnsafeReason(reason, "Not managed by Git");
   });
 
   it("should block .git directory even when in allowedPaths", () => {
@@ -637,7 +637,7 @@ describe("allowGitUnmanagedFiles parameter", () => {
     const reasonBlocked = findUnsafeToolInput(input, [], false);
     // then:
     assert.strictEqual(reasonAllowed, undefined);
-    assertUnsafeReason(reasonBlocked, "not managed by git");
+    assertUnsafeReason(reasonBlocked, "Not managed by Git");
   });
 });
 
