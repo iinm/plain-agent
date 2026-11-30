@@ -72,6 +72,50 @@ echo "case: receive stdin"
 echo hello | plain-sandbox --dockerfile "$minial_dockerfile" --rebuild cat | grep -qE "^hello$"
 
 
+echo "case: starting another project does not replace a running sandbox's script mount"
+# given:
+workdir=$(mktemp -d)
+(
+  first_container=""
+  second_container=""
+  trap '
+    for container in "$first_container" "$second_container"; do
+      test -n "$container" || continue
+      image=$(docker inspect --type container --format "{{.Config.Image}}" "$container" 2> /dev/null || true)
+      docker stop "$container" > /dev/null 2>&1 || true
+      if test -n "$image"; then
+        docker image rm "$image" > /dev/null 2>&1 || true
+      fi
+    done
+    rm -rf "$workdir"
+  ' EXIT
+  mkdir "$workdir/first" "$workdir/second" "$workdir/bin"
+  dockerfile="$SCRIPT_DIR/$minial_dockerfile"
+  mount_source='{{range .Mounts}}{{if eq .Destination "/sandbox/bin/plain-sandbox"}}{{.Source}}{{end}}{{end}}'
+  first_container=$(cd "$workdir/first" && plain-sandbox --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  first_source=$(docker inspect --format "$mount_source" "$first_container")
+  first_file_id=$(ls -id "$first_source")
+
+  # when:
+  second_container=$(cd "$workdir/second" && plain-sandbox --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  # then:
+  test "$first_container" != "$second_container"
+  test "$(docker inspect --format "$mount_source" "$second_container")" = "$first_source"
+  test "$(ls -id "$first_source")" = "$first_file_id"
+
+  # when:
+  docker stop "$second_container" > /dev/null
+  cp "$SCRIPT_DIR/bin/plain-sandbox" "$workdir/bin/plain-sandbox"
+  printf '\n# Second script revision for the test.\n' >> "$workdir/bin/plain-sandbox"
+  second_container=$(cd "$workdir/second" && "$workdir/bin/plain-sandbox" --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  # then:
+  second_source=$(docker inspect --format "$mount_source" "$second_container")
+  test "$second_source" != "$first_source"
+  cmp "$workdir/bin/plain-sandbox" "$second_source"
+  test "$(ls -id "$first_source")" = "$first_file_id"
+  test "$(cd "$workdir/first" && plain-sandbox --dockerfile "$dockerfile" hostname)" = "$first_container"
+)
+
 echo "case: concurrent calls share a fully initialized cold sandbox"
 # given: a new working directory gives the calls a fresh container name.
 parallel_workdir=$(mktemp -d)

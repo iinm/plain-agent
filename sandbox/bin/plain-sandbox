@@ -7,7 +7,6 @@ SCRIPT_NAME=$(basename "${BASH_SOURCE[0]}")
 
 SANDBOX_CACHE_DIR="$HOME/.cache/$SCRIPT_NAME"
 CONTAINER_IDLE_WATCH_VERSION=1
-MOUNTABLE_SCRIPT_PATH="$SANDBOX_CACHE_DIR/$SCRIPT_NAME-idle-watch-$CONTAINER_IDLE_WATCH_VERSION"
 CONTAINER_READY_FILE="/sandbox/.plain-sandbox-ready"
 CONTAINER_STATE_DIR="/run/plain-sandbox"
 CONTAINER_ACTIVITY_FILE="$CONTAINER_STATE_DIR/activity"
@@ -434,7 +433,6 @@ main() {
     --cap-add SETGID
     --cap-add KILL
     --cap-add SETPCAP
-    --mount "type=bind,source=${MOUNTABLE_SCRIPT_PATH},target=${CONTAINER_SCRIPT_PATH},readonly"
   )
   local docker_exec_opts=(
     --interactive
@@ -684,9 +682,13 @@ EOF
     container_default_group_id=$(cut -d: -f2 <<< "$container_default_user_group")
     log "Container default user and group id: $container_default_user_group"
 
-    publish_sandbox_script
-    log "Starting container."
-    run docker run "${docker_run_opts[@]}" "${IMAGE_NAME}:${image_tag}" \
+    local script_hash
+    script_hash=$(sha256_short 64 < "$SCRIPT_PATH")
+    local mountable_script_path="$SANDBOX_CACHE_DIR/$SCRIPT_NAME-idle-watch-$CONTAINER_IDLE_WATCH_VERSION-$script_hash"
+    publish_sandbox_script "$script_hash" "$mountable_script_path"
+    log "Starting container with script mount: $mountable_script_path"
+    run docker run --mount "type=bind,source=${mountable_script_path},target=${CONTAINER_SCRIPT_PATH},readonly" \
+      "${docker_run_opts[@]}" "${IMAGE_NAME}:${image_tag}" \
       "$CONTAINER_SCRIPT_PATH" start_sandbox_runtime "${allow_net_destinations[@]:-}"
 
     if test "${#volume_mount_paths[@]}" -gt 0; then
@@ -749,21 +751,34 @@ build_sandbox_image() {
   fi
 }
 
-publish_sandbox_script() {
-  log "Copy script to mountable path: $SCRIPT_PATH -> $MOUNTABLE_SCRIPT_PATH"
-  if test "$DRY_RUN" = "no"; then
-    # Other projects share the cache. Publish a complete script in one rename.
-    local staged_script
-    staged_script=$(mktemp "$SANDBOX_CACHE_DIR/$SCRIPT_NAME.XXXXXX")
-    cp -f "$SCRIPT_PATH" "$staged_script"
-    chmod 755 "$staged_script"
-    mv -f "$staged_script" "$MOUNTABLE_SCRIPT_PATH"
-  else
-    run mkdir -p "$SANDBOX_CACHE_DIR"
-    run cp -f "$SCRIPT_PATH" "$MOUNTABLE_SCRIPT_PATH"
-    run chmod +x "$MOUNTABLE_SCRIPT_PATH"
+publish_sandbox_script() (
+  local script_hash="$1" mountable_script_path="$2"
+  if test "$DRY_RUN" = "yes" || [[ -f "$mountable_script_path" && -x "$mountable_script_path" && ! -L "$mountable_script_path" ]]; then
+    return 0
   fi
-}
+
+  log "Copy script to mountable path: $SCRIPT_PATH -> $mountable_script_path"
+  local staged_dir
+  staged_dir=$(mktemp -d "$SANDBOX_CACHE_DIR/$SCRIPT_NAME.XXXXXX" 2>&4)
+  local staged_script="$staged_dir/${mountable_script_path##*/}"
+  trap 'rm -f "$staged_script"; rmdir "$staged_dir"' EXIT
+  cp "$SCRIPT_PATH" "$staged_script" 2>&4
+  chmod 755 "$staged_script" 2>&4
+
+  local staged_hash
+  staged_hash=$(sha256_short 64 < "$staged_script")
+  if test "$staged_hash" != "$script_hash"; then
+    echo "Error: Sandbox script changed during startup; run the command again." >&4
+    return 1
+  fi
+
+  # A hard link publishes the complete file without replacing another project's mount source.
+  if ! ln "$staged_script" "$SANDBOX_CACHE_DIR" 2> /dev/null &&
+    ! [[ -f "$mountable_script_path" && -x "$mountable_script_path" && ! -L "$mountable_script_path" ]]; then
+    echo "Error: Could not publish sandbox script: $mountable_script_path" >&4
+    return 1
+  fi
+)
 
 reuse_sandbox_container() {
   local container_name="$1" keep_alive_seconds="$2"
