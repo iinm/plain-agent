@@ -6,7 +6,10 @@ import fs from "node:fs/promises";
 import { after, afterEach, before, describe, it } from "node:test";
 import { styleText } from "node:util";
 import { createCostTracker } from "../metrics/costTracker.mjs";
-import { createPatchFileTool } from "../tools/patchFile.mjs";
+import {
+  createPatchFileTool,
+  PatchPreviewTimeoutError,
+} from "../tools/patchFile.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import {
   formatCommandArgs,
@@ -15,6 +18,7 @@ import {
   formatProviderTokenUsage,
   formatToolResult,
   formatToolUse,
+  printMessage,
 } from "./formatter.mjs";
 
 const ESC = String.fromCharCode(27);
@@ -144,11 +148,11 @@ describe("formatToolUse", () => {
     }
   });
 
-  it("marks each write content line without extra spaces and escapes controls", async () => {
+  it("preserves write content lines without adding prefixes and escapes controls", async () => {
     // given:
     const input = {
       filePath: `notes${ESC}[2J\nnext.txt`,
-      content: `first\n\n\tsecond\r${ESC}[K\u202e\nTool use:`,
+      content: `first\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
     };
 
     // when:
@@ -166,10 +170,10 @@ describe("formatToolUse", () => {
         "write_file",
         'filePath: "notes\\u001b[2J\\nnext.txt"',
         "content:",
-        "|first",
-        "|",
-        "|\tsecond\\u000d\\u001b[K\\u202e",
-        "|Tool use:",
+        "first",
+        "",
+        "\tsecond\\u000d\\u001b[K\\u202e",
+        "| literal pipe",
       ].join("\n"),
     );
   });
@@ -677,7 +681,7 @@ describe("formatToolUse (patch_file)", () => {
     // given:
     const patch = [
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
-      "first new",
+      "| first new",
       `\tsecond new${ESC}[K`,
     ].join("\n");
 
@@ -696,9 +700,9 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "does/not/exist.mjs"',
         "patch:",
-        `|REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
-        "|first new",
-        "|\tsecond new\\u001b[K",
+        `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
+        "| first new",
+        "\tsecond new\\u001b[K",
       ].join("\n"),
     );
   });
@@ -722,8 +726,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "|REPLACE abc 1-1",
-        "|new",
+        "REPLACE abc 1-1",
+        "new",
       ].join("\n"),
     );
   });
@@ -747,8 +751,8 @@ describe("formatToolUse (patch_file)", () => {
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "|plain text",
-        "|with no markers",
+        "plain text",
+        "with no markers",
       ].join("\n"),
     );
   });
@@ -816,6 +820,97 @@ describe("formatToolUse (read_file)", () => {
       ),
     );
   });
+});
+
+describe("printMessage", () => {
+  it("prints the submitted patch on timeout alongside the other tool previews", async (t) => {
+    // given:
+    const log = t.mock.method(console, "log", () => {});
+    const hash = lineHash("original");
+    const header = `REPLACE abc 1:${hash}-1:${hash}`;
+
+    // when:
+    const patchPreviewTimedOut = await printMessage(
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            toolUseId: "slow",
+            toolName: "patch_file",
+            input: { filePath: "slow.txt", patch: `${header}\nslow change` },
+          },
+          {
+            type: "tool_use",
+            toolUseId: "fast",
+            toolName: "patch_file",
+            input: { filePath: "fast.txt", patch: `${header}\nfast change` },
+          },
+        ],
+      },
+      {
+        async readPatchPreview({ filePath }) {
+          if (filePath === "slow.txt") throw new PatchPreviewTimeoutError();
+          return ["original"];
+        },
+      },
+    );
+
+    // then:
+    assert.equal(patchPreviewTimedOut, true);
+    assert.deepEqual(
+      log.mock.calls.map(({ arguments: args }) => stripAnsi(args.join(" "))),
+      [
+        "\nTool use:",
+        [
+          "Warning: Patch diff timed out; showing the submitted patch only.",
+          "patch_file",
+          'path: "slow.txt"',
+          "patch:",
+          header,
+          "slow change",
+        ].join("\n"),
+        "\nTool use:",
+        [
+          "patch_file",
+          'path: "fast.txt"',
+          "patch:",
+          header,
+          "- original",
+          "+ fast change",
+        ].join("\n"),
+      ],
+    );
+  });
+});
+
+describe("formatToolResult (command output)", () => {
+  for (const toolName of ["exec_command", "tmux_command"]) {
+    it(`preserves tabs in ${toolName} stdout and stderr while escaping other controls`, () => {
+      // given:
+      const toolResult = /** @type {MessageContentToolResult} */ ({
+        type: "tool_result",
+        toolUseId: "e1",
+        toolName,
+        content: [
+          {
+            type: "text",
+            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\nwarn\t${ESC}[K\n</stderr>`,
+          },
+        ],
+        isError: false,
+      });
+
+      // when:
+      const output = formatToolResult(toolResult);
+
+      // then:
+      assert.equal(
+        stripAnsi(output),
+        "<stdout>\nname\tvalue\\u000d\n</stdout>\n\n<stderr>\nwarn\t\\u001b[K\n</stderr>",
+      );
+    });
+  }
 });
 
 describe("formatToolResult (read_file)", () => {

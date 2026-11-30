@@ -2,6 +2,7 @@
   "autoApproval": {
     "defaultAction": "ask",
     "maxApprovals": 100,
+    "allowGitUnmanagedFiles": true,
     "patterns": [
       {
         "toolName": "exec_command",
