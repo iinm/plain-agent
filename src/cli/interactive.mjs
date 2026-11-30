@@ -464,30 +464,37 @@ export function startInteractiveSession({
           const { manualApprovals, toolUseCount } = event;
           const hasMixedApprovals =
             manualApprovals.length > 0 && manualApprovals.length < toolUseCount;
-          let heading = "Manual approval required";
+          const approvalsToExplain = hasMixedApprovals
+            ? manualApprovals
+            : manualApprovals.filter(({ reason, path }) => reason || path);
           if (manualApprovals.length === 0) {
-            heading += " (auto-approval paused)";
+            console.log(`\n${styleText("bold", "Auto-approval paused")}`);
           } else if (hasMixedApprovals) {
-            heading += ` for ${manualApprovals.length} of ${toolUseCount} tool calls`;
+            console.log(
+              `\n${styleText("bold", `Manual approval (${manualApprovals.length}/${toolUseCount})`)}`,
+            );
+          } else if (approvalsToExplain.length > 0) {
+            console.log();
           }
-          console.log(`\n${styleText("bold", heading)}`);
           for (const {
             callNumber,
             toolName,
             reason,
             path,
-          } of manualApprovals) {
-            const detail = reason ? ` — ${escapeTerminalControls(reason)}` : "";
+          } of approvalsToExplain) {
+            const detail = reason ? ` (${escapeTerminalControls(reason)})` : "";
             console.log(
-              `  #${callNumber} ${escapeTerminalControls(toolName)}${detail}`,
+              `#${callNumber} ${escapeTerminalControls(toolName)}${detail}`,
             );
             if (path) {
               const input = escapeTerminalControls(JSON.stringify(path.input));
-              const target =
-                path.resolved === undefined
-                  ? ""
-                  : ` → ${escapeTerminalControls(JSON.stringify(path.resolved))}`;
-              console.log(`     ${input}${target}`);
+              console.log(`  Path: ${input}`);
+              if (path.resolved !== undefined) {
+                const resolved = escapeTerminalControls(
+                  JSON.stringify(path.resolved),
+                );
+                console.log(`  Resolved: ${resolved}`);
+              }
             }
           }
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";

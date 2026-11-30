@@ -4,6 +4,7 @@
  * @import { MessageContentToolUse } from './model'
  */
 
+import path from "node:path";
 import {
   findUnsafeResolvedToolPath,
   findUnsafeToolInput,
@@ -49,12 +50,16 @@ export function createToolUseApprover({
     }
 
     if (ruleDecision) {
-      return target
-        ? {
-            ...ruleDecision,
-            path: { input: target.inputPath, resolved: target.realPath },
-          }
-        : ruleDecision;
+      if (
+        target &&
+        target.realPath !== path.resolve(target.workingDir, target.inputPath)
+      ) {
+        return {
+          ...ruleDecision,
+          path: { input: target.inputPath, resolved: target.realPath },
+        };
+      }
+      return ruleDecision;
     }
 
     return decideAllow(toolUse, true, target);
@@ -90,8 +95,7 @@ export function createToolUseApprover({
         return defaultAction === "ask"
           ? {
               action: "ask",
-              reason:
-                "Matched approval rule has an invalid action (default action is ask)",
+              reason: "Invalid approval rule action (default: ask)",
             }
           : { action: defaultAction };
       }
@@ -105,22 +109,10 @@ export function createToolUseApprover({
 
       if (action === "allow") return undefined;
 
-      return {
-        action: "ask",
-        reason:
-          pattern.reason ||
-          (pattern.action === "ask"
-            ? 'Matched approval rule with action "ask"'
-            : 'Matched approval rule uses the default action "ask"'),
-      };
+      return pattern.reason ? { action, reason: pattern.reason } : { action };
     }
 
-    return defaultAction === "ask"
-      ? {
-          action: "ask",
-          reason: 'No approval rule matched (default action is "ask")',
-        }
-      : { action: defaultAction };
+    return { action: defaultAction };
   }
 
   /**
@@ -146,10 +138,10 @@ export function createToolUseApprover({
             allowGitUnmanagedFiles,
           );
     if (failure !== undefined) {
-      const reason = `Path validation failed: ${failure.reason}`;
       if (defaultAction === "ask") {
-        return { action: "ask", reason, path: failure.path };
+        return { action: "ask", reason: failure.reason, path: failure.path };
       }
+      const reason = `Path validation failed: ${failure.reason}`;
       return {
         action: defaultAction,
         reason: failure.path ? `${reason}: ${failure.path.input}` : reason,

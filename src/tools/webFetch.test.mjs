@@ -455,9 +455,9 @@ describe("createWebFetchTool#findAutoApprovalBlocker", () => {
 
   it("includes the hostname in the reason", () => {
     // given/when/then:
-    assert.match(
-      blockerFor("https://other.com/a", ["example.com"]) ?? "",
-      /`other\.com` is not in the allow list/,
+    assert.equal(
+      blockerFor("https://other.com/a", ["example.com"]),
+      "Blocked by allowedDomains: other.com",
     );
   });
 });

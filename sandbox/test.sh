@@ -14,6 +14,9 @@ on_exit() {
   if test -n "${network_listener:-}"; then
     docker rm -f "$network_listener" > /dev/null || true
   fi
+  if test -n "${legacy_container:-}"; then
+    docker rm -f "$legacy_container" > /dev/null 2>&1 || true
+  fi
   if test -n "${orphaned_network:-}"; then
     docker network rm "$orphaned_network" > /dev/null 2>&1 || true
   fi
@@ -71,6 +74,50 @@ echo "case: receive stdin"
 # when/then:
 echo hello | plain-sandbox --dockerfile "$minial_dockerfile" --rebuild cat | grep -qE "^hello$"
 
+
+echo "case: starting another project does not replace a running sandbox's script mount"
+# given:
+workdir=$(mktemp -d)
+(
+  first_container=""
+  second_container=""
+  trap '
+    for container in "$first_container" "$second_container"; do
+      test -n "$container" || continue
+      image=$(docker inspect --type container --format "{{.Config.Image}}" "$container" 2> /dev/null || true)
+      docker stop "$container" > /dev/null 2>&1 || true
+      if test -n "$image"; then
+        docker image rm "$image" > /dev/null 2>&1 || true
+      fi
+    done
+    rm -rf "$workdir"
+  ' EXIT
+  mkdir "$workdir/first" "$workdir/second" "$workdir/bin"
+  dockerfile="$SCRIPT_DIR/$minial_dockerfile"
+  mount_source='{{range .Mounts}}{{if eq .Destination "/sandbox/bin/plain-sandbox"}}{{.Source}}{{end}}{{end}}'
+  first_container=$(cd "$workdir/first" && plain-sandbox --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  first_source=$(docker inspect --format "$mount_source" "$first_container")
+  first_file_id=$(ls -id "$first_source")
+
+  # when:
+  second_container=$(cd "$workdir/second" && plain-sandbox --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  # then:
+  test "$first_container" != "$second_container"
+  test "$(docker inspect --format "$mount_source" "$second_container")" = "$first_source"
+  test "$(ls -id "$first_source")" = "$first_file_id"
+
+  # when:
+  docker stop "$second_container" > /dev/null
+  cp "$SCRIPT_DIR/bin/plain-sandbox" "$workdir/bin/plain-sandbox"
+  printf '\n# Second script revision for the test.\n' >> "$workdir/bin/plain-sandbox"
+  second_container=$(cd "$workdir/second" && "$workdir/bin/plain-sandbox" --dockerfile "$dockerfile" --keep-alive 300 hostname)
+  # then:
+  second_source=$(docker inspect --format "$mount_source" "$second_container")
+  test "$second_source" != "$first_source"
+  cmp "$workdir/bin/plain-sandbox" "$second_source"
+  test "$(ls -id "$first_source")" = "$first_file_id"
+  test "$(cd "$workdir/first" && plain-sandbox --dockerfile "$dockerfile" hostname)" = "$first_container"
+)
 
 echo "case: concurrent calls share a fully initialized cold sandbox"
 # given: a new working directory gives the calls a fresh container name.
@@ -197,6 +244,63 @@ out=$(plain-sandbox --dry-run --dockerfile "$minial_dockerfile" --volume-each no
 # then:
 grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--examples-nodejs-monorepo-node_modules,target=/.+/nodejs-monorepo/node_modules,consistency=delegated" <<< "$out"
 
+echo "case: reuse named volumes and bind mounts without resolving their paths again"
+# given:
+workdir=$(mktemp -d)
+(
+  cd "$workdir"
+  container=""
+  trap '
+    if test -n "$container"; then
+      image=$(docker inspect --format "{{.Config.Image}}" "$container" 2> /dev/null || true)
+      volume_names=$(docker inspect --format "{{range .Mounts}}{{if .Name}}{{println .Name}}{{end}}{{end}}" "$container" 2> /dev/null || true)
+      docker rm -f "$container" > /dev/null 2>&1 || true
+      while IFS= read -r volume_name; do
+        if test -n "$volume_name"; then
+          docker volume rm "$volume_name" > /dev/null 2>&1 || true
+        fi
+      done <<< "$volume_names"
+      if test -n "$image"; then
+        docker image rm "$image" > /dev/null 2>&1 || true
+      fi
+    fi
+    rm -rf "$workdir"
+  ' EXIT
+  umask 022
+  chmod 755 .
+  mkdir -p packages/pkg.v1 scratch
+  printf '{}\n' > package.json
+  printf '{}\n' > packages/pkg.v1/package.json
+  cat > skip-mount-path-resolution.sh <<'EOF'
+readlink() {
+  if [[ "${1:-}" = -f && ( "${2:-}" = node_modules || "${2:-}" = */node_modules || "${2:-}" = scratch ) ]]; then
+    echo "Unexpected mount path resolution: $2" >&2
+    return 1
+  fi
+  command readlink "$@"
+}
+EOF
+  options=(--dockerfile "$SCRIPT_DIR/$minial_dockerfile" --volume-each node_modules --mount-writable scratch)
+  container=$(plain-sandbox "${options[@]}" --verbose \
+    bash -ec 'touch node_modules/marker packages/pkg.v1/node_modules/marker; hostname' 2> startup.log) || {
+    cat startup.log >&2
+    exit 1
+  }
+
+  # when:
+  out=$(BASH_ENV="$PWD/skip-mount-path-resolution.sh" plain-sandbox "${options[@]}" --verbose \
+    bash -ec 'test -f node_modules/marker; test -f packages/pkg.v1/node_modules/marker; touch scratch/marker; hostname' 2>&1)
+
+  # then:
+  grep -Fq 'Container is already running. Reusing' <<< "$out"
+  grep -Fxq "$container" <<< "$out"
+  test ! -e node_modules/marker
+  test ! -e packages/pkg.v1/node_modules/marker
+  test -f scratch/marker
+  volume_names=$(docker inspect --format '{{range .Mounts}}{{if .Name}}{{println .Name}}{{end}}{{end}}' "$container")
+  grep -qE -- '--packages-pkg-dot-v1-node_modules$' <<< "$volume_names"
+)
+
 
 echo "case: --mount-* option mounts host path with explicit container path"
 # when:
@@ -222,6 +326,17 @@ grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/bin,reado
 grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/bin,consistency=delegated" <<< "$out"
 
 
+echo "case: --mount-* option expands a host path relative to HOME"
+# given:
+mount_source="$(pwd -P)/bin"
+# when:
+out=$(BASH_COMPAT=3.2 HOME="$PWD" plain-sandbox --dry-run --dockerfile "$minial_dockerfile" \
+  --mount-readonly '~/bin:/mnt/bin-ro' --mount-writable '~/bin:/mnt/bin-rw' true)
+# then:
+grep -Fq -- "--mount type=bind,source=$mount_source,target=/mnt/bin-ro,readonly,consistency=delegated" <<< "$out"
+grep -Fq -- "--mount type=bind,source=$mount_source,target=/mnt/bin-rw,consistency=delegated" <<< "$out"
+
+
 echo "case: --publish option publish port to host"
 # when:
 out=$(plain-sandbox --dry-run --dockerfile "$minial_dockerfile" --publish 8000:8000 true)
@@ -229,9 +344,16 @@ out=$(plain-sandbox --dry-run --dockerfile "$minial_dockerfile" --publish 8000:8
 grep -qE "DRY_RUN: docker run .+ --publish 127.0.0.1:8000:8000" <<< "$out"
 
 
-echo "case: container user/group id matches host user/group id"
+echo "case: container user environment and IDs match its execution account"
+# when:
 # shellcheck disable=SC2016
-plain-sandbox --dockerfile "$minial_dockerfile" --rebuild bash -c 'echo $(id -u):$(id -g)' | grep -qE "$(id -u):$(id -g)"
+out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild bash -ec '
+  test "$USER" = "$(id -un)"
+  test "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)"
+  printf "%s:%s\n" "$(id -u)" "$(id -g)"
+')
+# then:
+test "$out" = "$(id -u):$(id -g)"
 
 
 echo "case: working directory is mounted and readable"
@@ -344,10 +466,26 @@ container=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild --keep-ali
 watchdog=$(docker top "$container" -eo pid,args | awk '$0 ~ /\/sandbox\/bin\/plain-sandbox start_sandbox_runtime( |$)/ { print $1 }')
 test -n "$watchdog"
 image=$(docker inspect --format '{{.Config.Image}}' "$container")
+container_name=$(docker inspect --format '{{.Name}}' "$container")
+container_name=${container_name#/}
 orphaned_network="${image%:*}--test-orphan"
 docker network create "$orphaned_network" > /dev/null
 # when:
-out=$(plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 30 --verbose hostname 2>&1)
+out=$(
+  hook=$(mktemp)
+  trap 'rm -f "$hook" "$hook.inspect"' EXIT
+  cat > "$hook" <<'EOF'
+docker() {
+  if test "$1" = inspect || { test "$1" = container && test "${2:-}" = inspect; }; then
+    touch "$BASH_ENV.inspect"
+    return 1
+  fi
+  command docker "$@"
+}
+EOF
+  BASH_ENV="$hook" plain-sandbox --dockerfile "$minial_dockerfile" --keep-alive 30 --verbose hostname 2>&1
+  test ! -e "$hook.inspect"
+)
 # then:
 grep -qE "Image already exists, skipping build:|Building docker image:|Copy script to mountable path:" <<< "$out" && exit 1
 docker network inspect "$orphaned_network" > /dev/null
@@ -371,13 +509,23 @@ if docker inspect --type container "$container" > /dev/null 2>&1; then
   exit 1
 fi
 
+
+echo "case: replace a running container with a legacy readiness marker"
+# given:
+legacy_container=$(docker run --detach --rm --name "$container_name" \
+  --label plain-sandbox.managed-init=1 --entrypoint sleep "$image" infinity)
+docker exec --user 0:0 "$legacy_container" sh -ec 'mkdir -p /sandbox; touch /sandbox/.plain-sandbox-ready'
+
 # when:
 out=$(plain-sandbox --dockerfile "$minial_dockerfile" --verbose hostname 2>&1)
 # then:
 grep -qE "Image already exists, skipping build:" <<< "$out"
 grep -qE "Stopping any existing container:" <<< "$out"
 grep -qE "Remove any existing network:" <<< "$out"
-grep -Fxq "$container" <<< "$out" && exit 1
+replacement=$(docker inspect --format '{{.Id}} {{.Config.Hostname}}' "$container_name")
+test "${replacement%% *}" != "$legacy_container"
+grep -Fxq "${replacement#* }" <<< "$out"
+legacy_container=""
 docker network inspect "$orphaned_network" > /dev/null 2>&1 && exit 1
 orphaned_network=""
 

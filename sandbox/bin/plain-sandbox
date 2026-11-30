@@ -6,9 +6,6 @@ SCRIPT_PATH=$(readlink -f "${BASH_SOURCE[0]}")
 SCRIPT_NAME=$(basename "${BASH_SOURCE[0]}")
 
 SANDBOX_CACHE_DIR="$HOME/.cache/$SCRIPT_NAME"
-CONTAINER_IDLE_WATCH_VERSION=1
-MOUNTABLE_SCRIPT_PATH="$SANDBOX_CACHE_DIR/$SCRIPT_NAME-idle-watch-$CONTAINER_IDLE_WATCH_VERSION"
-CONTAINER_READY_FILE="/sandbox/.plain-sandbox-ready"
 CONTAINER_STATE_DIR="/run/plain-sandbox"
 CONTAINER_ACTIVITY_FILE="$CONTAINER_STATE_DIR/activity"
 CONTAINER_SCRIPT_PATH="/sandbox/bin/$SCRIPT_NAME"
@@ -268,7 +265,7 @@ main() {
     for target in "${volume_each[@]}"; do
       local manifest
       local dir
-      if grep -qE ':' <<< "$target"; then
+      if [[ "$target" = *:* ]]; then
         IFS=':' read -r manifest dir <<< "$target"
       else
         dir="$target"
@@ -280,14 +277,18 @@ main() {
         fi
       fi
 
+      local missing_volume_dirs=()
       for path in $(fd -g "$manifest" | sed -E "s,$manifest\$,$dir,"); do
-        if test "$DRY_RUN" = "no"; then
-          mkdir -p "$path"
-        else
+        if test "$DRY_RUN" = "yes"; then
           echo DRY_RUN: mkdir -p "$path"
+        elif ! test -d "$path"; then
+          missing_volume_dirs+=("$path")
         fi
         volume_dirs+=("$path")
       done
+      if test "${#missing_volume_dirs[@]}" -gt 0; then
+        mkdir -p -- "${missing_volume_dirs[@]}"
+      fi
     done
   fi
 
@@ -367,8 +368,7 @@ main() {
   container_project_root="$host_project_root"
   container_workdir=$(pwd)
 
-  local image_tag
-  image_tag="latest"
+  local image_ref="${IMAGE_NAME}:latest"
 
   local container_id
   container_id="$(sha256_short 8 <<< "${sandbox_args[*]}")"
@@ -376,238 +376,36 @@ main() {
   local container_name="${IMAGE_NAME}--${container_id}"
   local network_name="${container_name}"
 
-  local preset_dockerfile=""
-  if test -z "$dockerfile"; then
-    # Preserve trailing newlines when capturing the Dockerfile for hashing and building.
-    preset_dockerfile="$(print_preset_dockerfile && printf '.')"
-    preset_dockerfile="${preset_dockerfile%.}"
-    if test "$VERBOSE" = "yes"; then
-      log "Dockerfile not specified, using preset configuration."
-      printf '%s' "$preset_dockerfile"
-    fi
-
-    local platform_with_default="default"
-    if test -n "$platform"; then
-      platform_with_default="$platform"
-    fi
-
-    volume_dirs+=(
-      # global persistent volume
-      "${SCRIPT_NAME}--global--${platform_with_default}--mise-data:/persistent/mise-data"
-      # project local persistent volume
-      "${IMAGE_NAME}--home:/persistent/home"
-    )
+  if test -n "$dockerfile" && test ! -f "$dockerfile"; then
+    echo "Error: Dockerfile not found: $dockerfile" >&2
+    return 1
   fi
 
-  # Platform is folded into the hash so an image built for one platform is not reused for another.
-  local image_hash
-  if test -n "$dockerfile"; then
-    if test ! -f "$dockerfile"; then
-      echo "Error: Dockerfile not found: $dockerfile" >&2
-      return 1
-    fi
-    image_hash="$(sha256_short 16 < "$dockerfile")"
-  else
-    image_hash="$(printf '%s' "$preset_dockerfile" | sha256_short 16)"
-  fi
-  if test -n "$platform"; then
-    image_hash="$(sha256_short 16 <<< "$image_hash:$platform")"
-  fi
-
-  # docker options
-  local docker_build_opts=(
-    --tag "$IMAGE_NAME:$image_tag"
-    --label "plain-sandbox.image-hash=${image_hash}"
-  )
-  local docker_run_opts=(
-    --detach
-    --rm
-    --name "$container_name"
-    --label plain-sandbox.managed-init=1
-    --label "plain-sandbox.idle-watch=$CONTAINER_IDLE_WATCH_VERSION"
-    --entrypoint ""
-    --user 0:0
-    --security-opt no-new-privileges
-    --cap-drop ALL
-    --cap-add CHOWN
-    --cap-add SETUID
-    --cap-add SETGID
-    --cap-add KILL
-    --cap-add SETPCAP
-    --mount "type=bind,source=${MOUNTABLE_SCRIPT_PATH},target=${CONTAINER_SCRIPT_PATH},readonly"
-  )
-  local docker_exec_opts=(
-    --interactive
-    --user 0:0
-  )
-
-  local docker_build_context=""
-  if test -n "$dockerfile"; then
-    docker_build_opts+=(--file "$dockerfile")
-    docker_build_context=$(dirname "$dockerfile")
-  fi
-
-  if test "$no_cache" = "yes"; then
-    docker_build_opts+=(--no-cache)
-  fi
-
-  if test -n "$platform"; then
-    docker_build_opts+=(--platform "$platform")
-    docker_run_opts+=(--platform "$platform")
-  fi
-  
-  if test -n "$env_file"; then
-    docker_run_opts+=(--env-file "$env_file")
-  fi
-  if test "${#env_vars[@]}" -gt 0; then
-    for env_var in "${env_vars[@]}"; do
-      docker_run_opts+=(--env "$env_var")
-    done
-  fi
-  
-  if test "$allow_write" = "yes"; then
-    docker_run_opts+=(--mount "type=bind,source=${host_project_root},target=${container_project_root},consistency=delegated")
-  else
-    docker_run_opts+=(--mount "type=bind,source=${host_project_root},target=${container_project_root},readonly,consistency=delegated")
-  fi
-  
-  if test "$allow_net" = "yes"; then
-    docker_run_opts+=(
-      --cap-add NET_ADMIN
-      --net "$network_name"
-      --add-host host.docker.internal:host-gateway
-    )
-  else
-    docker_run_opts+=(--net none)
-  fi
-  
-  # volume options
-  local volume_mount_paths=()
-  if test "${#volume_dirs[@]}" -gt 0; then
-    local volume_name
-    local mount_path
-
-    for dir in "${volume_dirs[@]}"; do
-      if grep -qE ':' <<< "$dir"; then
-        IFS=':' read -r volume_name mount_path <<< "$dir"
-      else
-        volume_name="${IMAGE_NAME}--$(echo "$dir" | sed 's,/,-,g; s,\.,-dot-,g')"
-        mount_path="$dir"
-        if ! grep -qE "^/" <<< "$mount_path"; then
-          if ! test -e "$dir"; then
-            mkdir -p "$dir"
-          fi
-          mount_path=$(readlink -f "$dir")
-        fi
-      fi
-
-      docker_run_opts+=(--mount "type=volume,source=${volume_name},target=${mount_path},consistency=delegated")
-      volume_mount_paths+=("$mount_path")
-    done
-  fi
-
-  # mount options
-  if test "${#readonly_mounts[@]}" -gt 0; then
-    for mount in "${readonly_mounts[@]}"; do
-      local host_path
-      local container_path
-      if grep -qE ':' <<< "$mount"; then
-        IFS=':' read -r host_path container_path <<< "$mount"
-      else
-        host_path="$mount"
-        container_path=""
-      fi
-      local host_abs_path="$host_path"
-      if ! grep -qE '^/' <<< "$host_abs_path"; then
-        # shellcheck disable=SC2001
-        host_abs_path=$(readlink -f "$(sed "s,~/,$HOME/," <<< "$host_abs_path")")
-      fi
-      if test -z "$container_path"; then
-        container_path="$host_abs_path"
-      elif ! grep -qE '^/' <<< "$container_path"; then
-        container_path="${container_workdir}/${container_path}"
-      fi
-      docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},readonly,consistency=delegated")
-    done
-  fi
-  
-  if test "${#writable_mounts[@]}" -gt 0; then
-    for mount in "${writable_mounts[@]}"; do
-      local host_path
-      local container_path
-      if grep -qE ':' <<< "$mount"; then
-        IFS=':' read -r host_path container_path <<< "$mount"
-      else
-        host_path="$mount"
-        container_path=""
-      fi
-      local host_abs_path="$host_path"
-      if ! grep -qE '^/' <<< "$host_abs_path"; then
-        # shellcheck disable=SC2001
-        host_abs_path=$(readlink -f "$(sed "s,~/,$HOME/," <<< "$host_abs_path")")
-      fi
-      if test -z "$container_path"; then
-        container_path="$host_abs_path"
-      elif ! grep -qE '^/' <<< "$container_path"; then
-        container_path="${container_workdir}/${container_path}"
-      fi
-      docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},consistency=delegated")
-    done
-  fi
-
-  # publish options
+  local publish_opts=()
   if test "${#publish_ports[@]}" -gt 0; then
     for port in "${publish_ports[@]}"; do
       if grep -qE '.+:.+:.+' <<< "$port"; then
         # host_address:host_port:container_port
         IFS=':' read -r host_address host_port container_port <<< "$port"
-        docker_run_opts+=(--publish "${host_address}:${host_port}:${container_port}")
+        publish_opts+=(--publish "${host_address}:${host_port}:${container_port}")
       elif grep -qE '.+:.+' <<< "$port"; then
         # host_port:container_port
         IFS=':' read -r host_port container_port <<< "$port"
-        docker_run_opts+=(--publish "127.0.0.1:${host_port}:${container_port}")
+        publish_opts+=(--publish "127.0.0.1:${host_port}:${container_port}")
       else
         echo "Error: Invalid port format: $port" >&2
         return 1
       fi
     done
   fi
-  
+
+  local docker_exec_opts=(
+    --interactive
+    --user 0:0
+  )
+
   if test "$allocate_tty" = "yes"; then
     docker_exec_opts+=(--tty)
-  fi
-
-  local host_timezone
-  if test -n "${TZ:-}"; then
-    host_timezone="$TZ"
-  elif readlink /etc/localtime | grep -q "/zoneinfo/"; then
-    host_timezone="$(readlink /etc/localtime | awk -F '/' '{print $(NF-1)"/"$NF}')"
-  elif test -f /etc/localtime; then
-    host_timezone="$(cat /etc/timezone)"
-  fi
-
-  if test -n "$host_timezone"; then
-    docker_run_opts+=(--env "TZ=${host_timezone}")
-  fi
-
-  if test -n "${TERM:-}"; then
-    docker_run_opts+=(--env "TERM=${TERM}")
-  fi
-
-  if test "$VERBOSE" = "yes"; then
-    # shellcheck disable=SC2001
-    log "$(cat << EOF
-Sandbox Configurations:
-  docker_build_opts=
-    $(echo "${docker_build_opts[*]}" | sed 's, ,\n    ,g')
-  docker_build_context=$docker_build_context
-  docker_run_opts=
-    $(echo "${docker_run_opts[*]}" | sed 's, ,\n    ,g')
-  docker_exec_opts=
-    $(echo "${docker_exec_opts[*]}" | sed 's, ,\n    ,g')
-  command=$@
-EOF
-    )"
   fi
 
   on_exit() {
@@ -631,32 +429,189 @@ EOF
  
   trap 'on_exit' EXIT
 
-  local force_build="no"
-  if test "$no_cache" = "yes" || test "$rebuild" = "yes"; then
-    force_build="yes"
-    build_sandbox_image "$IMAGE_NAME" "$docker_build_context" "$preset_dockerfile" "${docker_build_opts[@]}"
+  local build_mode="if-needed"
+  if test "$no_cache" = "yes"; then
+    build_mode="no-cache"
+  elif test "$rebuild" = "yes"; then
+    build_mode="rebuild"
+  fi
+  if test "$build_mode" != "if-needed"; then
+    build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode"
   fi
 
   if test "$DRY_RUN" = "no" && reuse_sandbox_container "$container_name" "$keep_alive_seconds"; then
     log "Container is already running. Reusing $container_name"
   else
+    local docker_run_opts=(
+      --detach
+      --rm
+      --name "$container_name"
+      --entrypoint ""
+      --user 0:0
+      --security-opt no-new-privileges
+      --cap-drop ALL
+      --cap-add CHOWN
+      --cap-add SETUID
+      --cap-add SETGID
+      --cap-add KILL
+      --cap-add SETPCAP
+    )
+    if test -n "$platform"; then
+      docker_run_opts+=(--platform "$platform")
+    fi
+    if test -n "$env_file"; then
+      docker_run_opts+=(--env-file "$env_file")
+    fi
+    if test "${#env_vars[@]}" -gt 0; then
+      for env_var in "${env_vars[@]}"; do
+        docker_run_opts+=(--env "$env_var")
+      done
+    fi
+
+    if test "$allow_write" = "yes"; then
+      docker_run_opts+=(--mount "type=bind,source=${host_project_root},target=${container_project_root},consistency=delegated")
+    else
+      docker_run_opts+=(--mount "type=bind,source=${host_project_root},target=${container_project_root},readonly,consistency=delegated")
+    fi
+
+    if test "$allow_net" = "yes"; then
+      docker_run_opts+=(
+        --cap-add NET_ADMIN
+        --net "$network_name"
+        --add-host host.docker.internal:host-gateway
+      )
+    else
+      docker_run_opts+=(--net none)
+    fi
+
+    # mount options
+    local tilde_prefix="~/"
+    if test "${#readonly_mounts[@]}" -gt 0; then
+      for mount in "${readonly_mounts[@]}"; do
+        local host_path
+        local container_path
+        if [[ "$mount" = *:* ]]; then
+          IFS=':' read -r host_path container_path <<< "$mount"
+        else
+          host_path="$mount"
+          container_path=""
+        fi
+        local host_abs_path="$host_path"
+        if [[ "$host_abs_path" != /* ]]; then
+          if [[ "$host_abs_path" = *"$tilde_prefix"* ]]; then
+            host_abs_path="${host_abs_path%%"$tilde_prefix"*}$HOME/${host_abs_path#*"$tilde_prefix"}"
+          fi
+          host_abs_path=$(readlink -f "$host_abs_path")
+        fi
+        if test -z "$container_path"; then
+          container_path="$host_abs_path"
+        elif [[ "$container_path" != /* ]]; then
+          container_path="${container_workdir}/${container_path}"
+        fi
+        docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},readonly,consistency=delegated")
+      done
+    fi
+
+    if test "${#writable_mounts[@]}" -gt 0; then
+      for mount in "${writable_mounts[@]}"; do
+        local host_path
+        local container_path
+        if [[ "$mount" = *:* ]]; then
+          IFS=':' read -r host_path container_path <<< "$mount"
+        else
+          host_path="$mount"
+          container_path=""
+        fi
+        local host_abs_path="$host_path"
+        if [[ "$host_abs_path" != /* ]]; then
+          if [[ "$host_abs_path" = *"$tilde_prefix"* ]]; then
+            host_abs_path="${host_abs_path%%"$tilde_prefix"*}$HOME/${host_abs_path#*"$tilde_prefix"}"
+          fi
+          host_abs_path=$(readlink -f "$host_abs_path")
+        fi
+        if test -z "$container_path"; then
+          container_path="$host_abs_path"
+        elif [[ "$container_path" != /* ]]; then
+          container_path="${container_workdir}/${container_path}"
+        fi
+        docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},consistency=delegated")
+      done
+    fi
+
+    if test "${#publish_ports[@]}" -gt 0; then
+      docker_run_opts+=("${publish_opts[@]}")
+    fi
+
+    local host_timezone
+    if test -n "${TZ:-}"; then
+      host_timezone="$TZ"
+    elif readlink /etc/localtime | grep -q "/zoneinfo/"; then
+      host_timezone="$(readlink /etc/localtime | awk -F '/' '{print $(NF-1)"/"$NF}')"
+    elif test -f /etc/localtime; then
+      host_timezone="$(cat /etc/timezone)"
+    fi
+
+    if test -n "$host_timezone"; then
+      docker_run_opts+=(--env "TZ=${host_timezone}")
+    fi
+
+    if test -n "${TERM:-}"; then
+      docker_run_opts+=(--env "TERM=${TERM}")
+    fi
+
+    if test -z "$dockerfile"; then
+      volume_dirs+=(
+        # global persistent volume
+        "${SCRIPT_NAME}--global--${platform:-default}--mise-data:/persistent/mise-data"
+        # project local persistent volume
+        "${IMAGE_NAME}--home:/persistent/home"
+      )
+    fi
+
+    local volume_mount_paths=()
+    if test "${#volume_dirs[@]}" -gt 0; then
+      local volume_name
+      local mount_path
+
+      for dir in "${volume_dirs[@]}"; do
+        if [[ "$dir" = *:* ]]; then
+          IFS=':' read -r volume_name mount_path <<< "$dir"
+        else
+          volume_name=${dir//\//-}
+          volume_name=${IMAGE_NAME}--${volume_name//./-dot-}
+          mount_path="$dir"
+          if [[ "$mount_path" != /* ]]; then
+            if ! test -e "$dir"; then
+              mkdir -p "$dir"
+            fi
+            mount_path=$(readlink -f "$dir")
+          fi
+        fi
+
+        docker_run_opts+=(--mount "type=volume,source=${volume_name},target=${mount_path},consistency=delegated")
+        volume_mount_paths+=("$mount_path")
+      done
+    fi
+
+    if test "$VERBOSE" = "yes"; then
+      # shellcheck disable=SC2001
+      log "$(cat << EOF
+Sandbox Configurations:
+  docker_run_opts=
+    $(echo "${docker_run_opts[*]}" | sed 's, ,\n    ,g')
+  docker_exec_opts=
+    $(echo "${docker_exec_opts[*]}" | sed 's, ,\n    ,g')
+  command=$@
+EOF
+      )"
+    fi
+
     if test "$DRY_RUN" = "no"; then
       cleanup_networks "$IMAGE_NAME"
     fi
 
-    if test "$force_build" = "no"; then
-      local existing_image_hash=""
-      if test "$DRY_RUN" = "no"; then
-        existing_image_hash=$(docker image inspect \
-          --format '{{ index .Config.Labels "plain-sandbox.image-hash" }}' \
-          "${IMAGE_NAME}:${image_tag}" 2> /dev/null || true)
-      fi
-
-      if test "$existing_image_hash" = "$image_hash"; then
-        log "Image already exists, skipping build: $IMAGE_NAME"
-      else
-        build_sandbox_image "$IMAGE_NAME" "$docker_build_context" "$preset_dockerfile" "${docker_build_opts[@]}"
-      fi
+    if test "$build_mode" = "if-needed"; then
+      build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode"
     fi
 
     log "Stopping any existing container: $container_name"
@@ -676,7 +631,7 @@ EOF
     local container_default_user_id
     local container_default_group_id
     if test "$DRY_RUN" = "no"; then
-      container_default_user_group=$(docker run --rm "${IMAGE_NAME}:${image_tag}" bash -c 'echo $(id -u):$(id -g)')
+      container_default_user_group=$(docker run --rm "$image_ref" bash -c 'echo $(id -u):$(id -g)')
     else
       container_default_user_group="unknown:unknown"
     fi
@@ -684,9 +639,13 @@ EOF
     container_default_group_id=$(cut -d: -f2 <<< "$container_default_user_group")
     log "Container default user and group id: $container_default_user_group"
 
-    publish_sandbox_script
-    log "Starting container."
-    run docker run "${docker_run_opts[@]}" "${IMAGE_NAME}:${image_tag}" \
+    local script_hash
+    script_hash=$(sha256_short 64 < "$SCRIPT_PATH")
+    local mountable_script_path="$SANDBOX_CACHE_DIR/$SCRIPT_NAME-$script_hash"
+    publish_sandbox_script "$script_hash" "$mountable_script_path"
+    log "Starting container with script mount: $mountable_script_path"
+    run docker run --mount "type=bind,source=${mountable_script_path},target=${CONTAINER_SCRIPT_PATH},readonly" \
+      "${docker_run_opts[@]}" "$image_ref" \
       "$CONTAINER_SCRIPT_PATH" start_sandbox_runtime "${allow_net_destinations[@]:-}"
 
     if test "${#volume_mount_paths[@]}" -gt 0; then
@@ -738,53 +697,92 @@ EOF
 }
 
 build_sandbox_image() {
-  local image_name="$1" build_context="$2" preset_dockerfile="$3"
-  shift 3
+  local image_ref="$1" dockerfile="$2" platform="$3" build_mode="$4"
+  local image_hash preset_dockerfile="" build_context=""
+  if test -n "$dockerfile"; then
+    image_hash="$(sha256_short 16 < "$dockerfile")"
+  else
+    # Preserve trailing newlines when capturing the Dockerfile for hashing and building.
+    preset_dockerfile="$(print_preset_dockerfile && printf '.')"
+    preset_dockerfile="${preset_dockerfile%.}"
+    image_hash="$(printf '%s' "$preset_dockerfile" | sha256_short 16)"
+    if test "$VERBOSE" = "yes"; then
+      log "Dockerfile not specified, using preset configuration."
+      printf '%s' "$preset_dockerfile"
+    fi
+  fi
 
-  log "Building docker image: $image_name"
+  # Platform is folded into the hash so an image built for one platform is not reused for another.
+  if test -n "$platform"; then
+    image_hash="$(sha256_short 16 <<< "$image_hash:$platform")"
+  fi
+
+  if test "$build_mode" = "if-needed" && test "$DRY_RUN" = "no"; then
+    local existing_image_hash
+    existing_image_hash=$(docker image inspect \
+      --format '{{ index .Config.Labels "plain-sandbox.image-hash" }}' "$image_ref" 2> /dev/null || true)
+    if test "$existing_image_hash" = "$image_hash"; then
+      log "Image already exists, skipping build: ${image_ref%:*}"
+      return 0
+    fi
+  fi
+
+  local build_opts=(--tag "$image_ref" --label "plain-sandbox.image-hash=${image_hash}")
+  if test -n "$dockerfile"; then
+    build_opts+=(--file "$dockerfile")
+    build_context=$(dirname "$dockerfile")
+  fi
+  if test "$build_mode" = "no-cache"; then
+    build_opts+=(--no-cache)
+  fi
+  if test -n "$platform"; then
+    build_opts+=(--platform "$platform")
+  fi
+
+  log "Building docker image: ${image_ref%:*}"
   if test -n "$build_context"; then
-    run docker build "$@" "$build_context"
+    run docker build "${build_opts[@]}" "$build_context"
   else
-    run docker build "$@" - < <(printf '%s' "$preset_dockerfile")
+    run docker build "${build_opts[@]}" - < <(printf '%s' "$preset_dockerfile")
   fi
 }
 
-publish_sandbox_script() {
-  log "Copy script to mountable path: $SCRIPT_PATH -> $MOUNTABLE_SCRIPT_PATH"
-  if test "$DRY_RUN" = "no"; then
-    # Other projects share the cache. Publish a complete script in one rename.
-    local staged_script
-    staged_script=$(mktemp "$SANDBOX_CACHE_DIR/$SCRIPT_NAME.XXXXXX")
-    cp -f "$SCRIPT_PATH" "$staged_script"
-    chmod 755 "$staged_script"
-    mv -f "$staged_script" "$MOUNTABLE_SCRIPT_PATH"
-  else
-    run mkdir -p "$SANDBOX_CACHE_DIR"
-    run cp -f "$SCRIPT_PATH" "$MOUNTABLE_SCRIPT_PATH"
-    run chmod +x "$MOUNTABLE_SCRIPT_PATH"
+publish_sandbox_script() (
+  local script_hash="$1" mountable_script_path="$2"
+  if test "$DRY_RUN" = "yes" || [[ -f "$mountable_script_path" && -x "$mountable_script_path" && ! -L "$mountable_script_path" ]]; then
+    return 0
   fi
-}
+
+  log "Copy script to mountable path: $SCRIPT_PATH -> $mountable_script_path"
+  local staged_dir
+  staged_dir=$(mktemp -d "$SANDBOX_CACHE_DIR/$SCRIPT_NAME.XXXXXX" 2>&4)
+  local staged_script="$staged_dir/${mountable_script_path##*/}"
+  trap 'rm -f "$staged_script"; rmdir "$staged_dir"' EXIT
+  cp "$SCRIPT_PATH" "$staged_script" 2>&4
+  chmod 755 "$staged_script" 2>&4
+
+  local staged_hash
+  staged_hash=$(sha256_short 64 < "$staged_script")
+  if test "$staged_hash" != "$script_hash"; then
+    echo "Error: Sandbox script changed during startup; run the command again." >&4
+    return 1
+  fi
+
+  # A hard link publishes the complete file without replacing another project's mount source.
+  if ! ln "$staged_script" "$SANDBOX_CACHE_DIR" 2> /dev/null &&
+    ! [[ -f "$mountable_script_path" && -x "$mountable_script_path" && ! -L "$mountable_script_path" ]]; then
+    echo "Error: Could not publish sandbox script: $mountable_script_path" >&4
+    return 1
+  fi
+)
 
 reuse_sandbox_container() {
   local container_name="$1" keep_alive_seconds="$2"
-  local state
-  state=$(docker inspect --type container "$container_name" \
-    --format '{{.State.Running}} {{index .Config.Labels "plain-sandbox.managed-init"}} {{index .Config.Labels "plain-sandbox.idle-watch"}}' \
-    2> /dev/null) || return 1
-  case "$state" in
-    "true 1 $CONTAINER_IDLE_WATCH_VERSION")
-      docker exec --user 0:0 "$container_name" \
-        "$CONTAINER_SCRIPT_PATH" record_container_activity "$keep_alive_seconds"
-      return ;;
-    "true 1 ")
-      docker exec --user 0:0 "$container_name" test -f "$CONTAINER_READY_FILE" || return 1 ;;
-    "true  "*) ;;
-    *) return 1 ;;
-  esac
-
-  # Let running containers from older releases keep serving their commands and published ports.
-  docker exec --detach --user 0:0 "$container_name" \
-    "$CONTAINER_SCRIPT_PATH" start_container_terminator "$keep_alive_seconds"
+  # Check the activity file before dispatching a command older scripts do not support.
+  docker exec --user 0:0 "$container_name" sh -c '
+    test -f "$1" || exit 1
+    exec "$2" record_container_activity "$3"
+  ' sh "$CONTAINER_ACTIVITY_FILE" "$CONTAINER_SCRIPT_PATH" "$keep_alive_seconds" > /dev/null 2>&1
 }
 
 start_sandbox_runtime() {
@@ -806,10 +804,6 @@ record_container_activity() {
     return 1
   fi
   printf '%s %s\n' "$(date +%s)" "$keep_alive_seconds" > "$CONTAINER_ACTIVITY_FILE"
-  if test "$mode" = initialize; then
-    # Older launchers check this marker before reusing the container.
-    ln -sf "$CONTAINER_ACTIVITY_FILE" "$CONTAINER_READY_FILE"
-  fi
 }
 
 watch_container_idle() {
@@ -832,11 +826,6 @@ watch_container_idle() {
     fi
     exec 9>&-
   done
-}
-
-start_container_terminator() {
-  # Older launchers still invoke this entry point when reusing a container.
-  record_container_activity "$1"
 }
 
 cleanup_networks() {
@@ -871,16 +860,16 @@ container_exec() {
   # On colima the owner is root right after the container starts and becomes the
   # host user a few seconds later. Until then git refuses to run ("dubious
   # ownership"), and root does not see the change, so probe as the execution user.
-  for _ in $(seq 20); do
+  local attempt
+  for ((attempt = 0; attempt < 20; attempt++)); do
     if test "$(setpriv "${setpriv_opts[@]}" stat -c '%u:%g' "$project_dir")" = "$uid:$gid"; then
-      local passwd_entry
+      local passwd_entry passwd_fields
       passwd_entry=$(getent passwd "$uid") || {
         echo "Error: no passwd entry for uid $uid (container setup incomplete?)" >&2
         exit 1
       }
-      HOME="$(cut -d: -f6 <<< "$passwd_entry")"
-      USER="$(cut -d: -f1 <<< "$passwd_entry")"
-      export HOME USER
+      IFS=: read -r -a passwd_fields <<< "$passwd_entry"
+      export HOME="${passwd_fields[5]-}" USER="${passwd_fields[0]}"
 
       local entry=("$@")
       if test -x /sandbox/bin/user-entrypoint.sh; then
@@ -962,9 +951,9 @@ setup_container_volume_owner() {
   local host_group_id=$2
   shift 2
 
-  for mount_path in "$@"; do
-    chown "$host_user_id:$host_group_id" "$mount_path"
-  done
+  if test "$#" -gt 0; then
+    chown -- "$host_user_id:$host_group_id" "$@"
+  fi
 }
 
 setup_container_firewall() {
@@ -1361,7 +1350,6 @@ if test "$#" -gt 0; then
       | setup_container_firewall \
       | start_container_firewall_updater \
       | setup_container_user \
-      | start_container_terminator \
       | container_exec \
       | print_preset_dockerfile )
       "$@"

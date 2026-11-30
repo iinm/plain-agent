@@ -125,7 +125,7 @@ describe("auto-approval", () => {
     );
   });
 
-  it("should require confirmation for rm command", async () => {
+  it("shows only the approval prompt for a routine manual approval", async () => {
     // given: model returns tool_call for rm
     respondWith = () =>
       sseToolCallResponse("call_rm", "exec_command", {
@@ -141,6 +141,11 @@ describe("auto-approval", () => {
 
     // then: approval prompt appears
     await waitForOutput(output, /Approve 1 tool call\?/, 2000);
+    const rendered = stripVTControlCharacters(output.join(""));
+    assert.doesNotMatch(
+      rendered,
+      /Manual approval required|default action|#1 exec_command/,
+    );
   });
 
   it("shows original patch lines only for files eligible for auto-approved reads", async () => {
@@ -321,9 +326,9 @@ describe("auto-approval", () => {
       rendered,
       /#(?:1|2) read_file|#4 patch_file|#7 write_file/,
     );
-    assert.match(rendered, /#3 read_image .*path is not managed by git/);
-    assert.match(rendered, /#5 patch_file .*path is not managed by git/);
-    assert.match(rendered, /#6 read_file .*path is not managed by git/);
+    assert.match(rendered, /^#3 read_image \(Not managed by Git\)$/m);
+    assert.match(rendered, /^#5 patch_file \(Not managed by Git\)$/m);
+    assert.match(rendered, /^#6 read_file \(Not managed by Git\)$/m);
 
     // when:
     proc.stdin.write("y\n");
@@ -535,7 +540,7 @@ describe("auto-approval", () => {
     await assert.rejects(fs.access(marker), { code: "ENOENT" });
   });
 
-  it("shows approval reasons and resolved symlink paths above the batch prompt", async () => {
+  it("links numbered tool previews to the approval reasons and resolved paths above the batch prompt", async () => {
     // given:
     const outside = await fs.mkdtemp(
       path.join(os.tmpdir(), "plain-agent-target-"),
@@ -574,43 +579,40 @@ describe("auto-approval", () => {
     await waitForOutput(output, /Approve all 4 tool calls\?/, 2000);
 
     // then:
-    const rendered = output.join("");
+    const rendered = stripVTControlCharacters(output.join(""));
     assert.match(
-      stripVTControlCharacters(rendered),
-      /total_tokens: 15\r?\n\r?\nManual approval required/,
+      rendered,
+      /total_tokens: 15\r?\n\r?\nManual approval \(3\/4\)/,
     );
-    const heading = rendered.indexOf(
-      "Manual approval required for 3 of 4 tool calls",
+    const heading = rendered.indexOf("Manual approval (3/4)");
+    const previews = rendered.slice(0, heading);
+    assert.match(
+      previews,
+      /^Tool use #1:\r?\nexec_command\r?\ncommand: "ls"$/m,
     );
-    assert.ok(heading >= 0, rendered);
-    const toolCall = rendered.indexOf(
-      `filePath: ${JSON.stringify(requestedPath)}`,
+    assert.ok(
+      previews.includes(`filePath: ${JSON.stringify(requestedPath)}`),
+      previews,
     );
-    assert.ok(toolCall >= 0 && toolCall < heading, rendered);
+    assert.match(previews, /^Tool use #2:\r?\nread_file\r?\nfilePath: /m);
+    assert.match(
+      previews,
+      /^Tool use #3:\r?\nexec_command\r?\ncommand: "rg"$/m,
+    );
+    assert.match(
+      previews,
+      /^Tool use #4:\r?\nexec_command\r?\ncommand: "rm"$/m,
+    );
     const prompt = rendered.slice(heading);
+    const details = prompt.split(/\r?\n/).slice(1, 6);
+    assert.deepEqual(details, [
+      "#2 read_file (Outside allowed paths)",
+      `  Path: ${JSON.stringify(requestedPath)}`,
+      `  Resolved: ${JSON.stringify(resolvedPath)}`,
+      "#3 exec_command",
+      "#4 exec_command",
+    ]);
     assert.doesNotMatch(prompt, /#1 exec_command/);
-    assert.match(
-      prompt,
-      /#2 read_file — Path validation failed: path is outside the working directory and not in allowedPaths/,
-    );
-    assert.ok(
-      prompt.includes(
-        `${JSON.stringify(requestedPath)} → ${JSON.stringify(resolvedPath)}`,
-      ),
-      prompt,
-    );
-    assert.ok(
-      prompt.includes(
-        '#3 exec_command — Matched approval rule with action "ask"',
-      ),
-      prompt,
-    );
-    assert.ok(
-      prompt.includes(
-        '#4 exec_command — No approval rule matched (default action is "ask")',
-      ),
-      prompt,
-    );
     assert.match(prompt, /session: .*\r?\n.*Approve all 4 tool calls\?/);
   });
 
@@ -635,5 +637,9 @@ describe("auto-approval", () => {
 
     // then: approval prompt appears instead of auto-executing
     await waitForOutput(output, /Approve 1 tool call\?/, 3000);
+    assert.match(
+      stripVTControlCharacters(output.join("")),
+      /Auto-approval paused/,
+    );
   });
 });

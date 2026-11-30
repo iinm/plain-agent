@@ -503,7 +503,7 @@ export async function printMessage(message, options = {}) {
           );
           continue;
         }
-        console.log(styleText("bold", "\nTool use:"));
+        console.log(styleText("bold", `\nTool use #${index + 1}:`));
         console.log(preview);
       }
       return patchPreviewTimedOut;

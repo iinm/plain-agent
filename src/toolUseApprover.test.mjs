@@ -3,6 +3,7 @@
  */
 
 import assert from "node:assert";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 
@@ -79,10 +80,7 @@ describe("createToolUseApprover", () => {
     // when/then:
     assert.deepStrictEqual(
       await toolApprover.isAllowedToolUse(disallowedToolUse),
-      {
-        action: "ask",
-        reason: 'No approval rule matched (default action is "ask")',
-      },
+      { action: "ask" },
     );
   });
 
@@ -109,8 +107,7 @@ describe("createToolUseApprover", () => {
     // when/then:
     assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
       action: "ask",
-      reason:
-        "Matched approval rule has an invalid action (default action is ask)",
+      reason: "Invalid approval rule action (default: ask)",
     });
   });
 
@@ -144,6 +141,47 @@ describe("createToolUseApprover", () => {
     });
   });
 
+  it("includes the resolved target of an ask rule only when it differs from the requested path", async () => {
+    // given:
+    const workingDir = path.resolve("project");
+    const resolvedLink = path.resolve(workingDir, "../outside.txt");
+    const toolApprover = createToolUseApprover({
+      patterns: [{ toolName: "read_file", action: "ask" }],
+      maxApprovals: 2,
+      defaultAction: "ask",
+      maskApprovalInput: (_name, input) => input,
+      resolveFileTarget: async ({ input }) => {
+        const inputPath = String(input.filePath);
+        return {
+          inputPath,
+          workingDir,
+          realPath:
+            inputPath === "link.txt"
+              ? resolvedLink
+              : path.resolve(workingDir, inputPath),
+          gitManaged: true,
+        };
+      },
+    });
+    const checkPath = (/** @type {string} */ filePath) =>
+      toolApprover.isAllowedToolUse({
+        type: "tool_use",
+        toolUseId: "test",
+        toolName: "read_file",
+        input: { filePath },
+      });
+
+    // when:
+    const regular = await checkPath("regular.txt");
+    const linked = await checkPath("link.txt");
+
+    // then:
+    assert.deepStrictEqual(regular, { action: "ask" });
+    assert.deepStrictEqual(linked, {
+      action: "ask",
+      path: { input: "link.txt", resolved: resolvedLink },
+    });
+  });
   it("should deny tool use when action is deny", async () => {
     // given:
     const toolApprover = createToolUseApprover({
