@@ -29,6 +29,7 @@ export function createPatchFileTool(
 ) {
   /** @type {Map<PatchFileInput, {source: string, lines: PatchOriginalLines}>} */
   const snapshots = new Map();
+  // Keep settled entries to prevent later previews from reading the patched file.
   /** @type {WeakMap<PatchFileInput, Promise<void>>} */
   const previewCaptureDone = new WeakMap();
   const resolveFileTarget = createFileTargetResolver(files);
@@ -127,44 +128,7 @@ content at beginning of file
           );
         }
 
-        const capture = canReadPreview
-          ? noThrow(async () => {
-              const previewTarget = target ?? (await resolveFileTarget(input));
-              const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
-              const authorized = await files.authorizeRead(
-                previewTarget,
-                canReadPreview,
-                signal,
-              );
-              if (!authorized) return undefined;
-              const bytes = await authorized.read();
-              if (!bytes) return undefined;
-              const original = bytes.toString("utf8");
-              if (bytes.length <= MAX_PATCH_PREVIEW_BYTES) {
-                rememberPatchPreview(
-                  snapshots,
-                  input,
-                  authorized.source,
-                  original,
-                  blocks,
-                );
-              }
-              return original;
-            })
-          : undefined;
-        if (capture) {
-          previewCaptureDone.set(
-            input,
-            capture.then(() => undefined),
-          );
-        }
-        const capturedOriginal = await capture;
-        const original =
-          typeof capturedOriginal === "string"
-            ? capturedOriginal
-            : (await files.readFile(target?.realPath ?? filePath)).toString(
-                "utf8",
-              );
+        const original = await readOriginal(input, blocks, target);
         const newContent = applyBlocks(original, blocks);
         await files.writeFile(target?.realPath ?? filePath, newContent);
 
@@ -182,6 +146,48 @@ content at beginning of file
       };
     },
   };
+
+  /**
+   * @param {PatchFileInput} input
+   * @param {PatchBlock[]} blocks
+   * @param {import("../fileAccess.mjs").FileTarget} [target]
+   */
+  async function readOriginal(input, blocks, target) {
+    if (canReadPreview) {
+      const capture = Promise.withResolvers();
+      previewCaptureDone.set(input, capture.promise);
+      try {
+        const authorized = await noThrow(async () =>
+          files.authorizeRead(
+            target ?? (await resolveFileTarget(input)),
+            canReadPreview,
+          ),
+        );
+        if (authorized && !(authorized instanceof Error)) {
+          const bytes = await authorized.read();
+          if (bytes === undefined) {
+            throw new Error("File changed before it could be read");
+          }
+          const original = bytes.toString("utf8");
+          if (bytes.length <= MAX_PATCH_PREVIEW_BYTES) {
+            rememberPatchPreview(
+              snapshots,
+              input,
+              authorized.source,
+              original,
+              blocks,
+            );
+          }
+          return original;
+        }
+      } finally {
+        capture.resolve(undefined);
+      }
+    }
+    return (await files.readFile(target?.realPath ?? input.filePath)).toString(
+      "utf8",
+    );
+  }
 }
 
 /**

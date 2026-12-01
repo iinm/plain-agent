@@ -4,6 +4,7 @@ import path from "node:path";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 export const GIT_CHECK_IGNORE_ARGS = ["check-ignore", "--no-index", "-q", "--"];
+const GIT_CHECK_IGNORE_TIMEOUT_MS = 5_000;
 
 /**
  * Git returns 1 for a path inside a worktree that is not ignored.
@@ -22,7 +23,11 @@ export function isGitManaged(absPath) {
   const { error, status } = spawnSync(
     "git",
     ["-C", directory, ...GIT_CHECK_IGNORE_ARGS, absPath],
-    { stdio: "ignore" },
+    {
+      stdio: "ignore",
+      timeout: GIT_CHECK_IGNORE_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    },
   );
   return error === undefined && isGitManagedExitStatus(status);
 }
