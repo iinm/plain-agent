@@ -8,6 +8,8 @@ export PATH=$SCRIPT_DIR/bin:$PATH
 cd "$SCRIPT_DIR"
 
 minial_dockerfile=examples/minimal/Dockerfile
+test_base_image=plain-sandbox--test-base
+temp_dir=$(mktemp -d)
 
 on_exit() {
   status=$?
@@ -20,6 +22,8 @@ on_exit() {
   if test -n "${orphaned_network:-}"; then
     docker network rm "$orphaned_network" > /dev/null 2>&1 || true
   fi
+  docker image rm "$test_base_image" > /dev/null 2>&1 || true
+  rm -rf "$temp_dir"
   return "$status"
 }
 
@@ -355,6 +359,69 @@ out=$(plain-sandbox --dockerfile "$minial_dockerfile" --rebuild bash -ec '
 # then:
 test "$out" = "$(id -u):$(id -g)"
 
+# Build the base image once for the image default user tests below.
+docker build --tag "$test_base_image" --file "$minial_dockerfile" examples/minimal > /dev/null
+
+
+echo "case: image default user given as a name matches the host user"
+# given: an image whose default user is a named account with its own primary group.
+name_dockerfile="$temp_dir/user-name.Dockerfile"
+cat > "$name_dockerfile" << EOF
+FROM $test_base_image
+RUN groupadd -g 1234 tester && useradd -u 1234 -g tester -m tester && chmod 755 /home/tester
+USER tester
+EOF
+# when:
+# shellcheck disable=SC2016
+out=$(plain-sandbox --dockerfile "$name_dockerfile" bash -ec 'printf "%s:%s\n" "$(id -u)" "$(id -g)"')
+# then:
+test "$out" = "$(id -u):$(id -g)"
+
+
+echo "case: image default user given as a name and group matches the host user"
+# given: an image whose default user is a name and an explicit group.
+name_group_dockerfile="$temp_dir/user-name-group.Dockerfile"
+cat > "$name_group_dockerfile" << EOF
+FROM $test_base_image
+RUN groupadd -g 1234 tester && useradd -u 1234 -g tester -m tester && chmod 755 /home/tester
+USER tester:tester
+EOF
+# when:
+# shellcheck disable=SC2016
+out=$(plain-sandbox --dockerfile "$name_group_dockerfile" bash -ec 'printf "%s:%s\n" "$(id -u)" "$(id -g)"')
+# then:
+test "$out" = "$(id -u):$(id -g)"
+
+
+echo "case: image default user given as a numeric UID matches the host user"
+# given: an image whose default user is a numeric UID backed by a passwd entry.
+uid_dockerfile="$temp_dir/user-uid.Dockerfile"
+cat > "$uid_dockerfile" << EOF
+FROM $test_base_image
+RUN groupadd -g 1234 tester && useradd -u 1234 -g tester -m tester && chmod 755 /home/tester
+USER 1234
+EOF
+# when:
+# shellcheck disable=SC2016
+out=$(plain-sandbox --dockerfile "$uid_dockerfile" bash -ec 'printf "%s:%s:%s\n" "$(id -u)" "$(id -g)" "$(getent group "$(id -g)" | cut -d: -f1)"')
+# then:
+test "$out" = "$(id -u):$(id -g):tester"
+
+
+echo "case: image default user given as a numeric UID and group matches the host user"
+# given: an image whose default user is a numeric UID and GID pair.
+uid_group_dockerfile="$temp_dir/user-uid-group.Dockerfile"
+cat > "$uid_group_dockerfile" << EOF
+FROM $test_base_image
+RUN groupadd -g 1234 tester && useradd -u 1234 -g tester -m tester && chmod 755 /home/tester
+USER 1234:1234
+EOF
+# when:
+# shellcheck disable=SC2016
+out=$(plain-sandbox --dockerfile "$uid_group_dockerfile" bash -ec 'printf "%s:%s\n" "$(id -u)" "$(id -g)"')
+# then:
+test "$out" = "$(id -u):$(id -g)"
+
 
 echo "case: working directory is mounted and readable"
 # when/then:
@@ -540,7 +607,7 @@ out=$(plain-sandbox --dockerfile "$minial_dockerfile" --verbose \
 rm -f "$blocked_state_path"
 # then:
 test "$status" -ne 0
-grep -Fq "Error: Could not initialize sandbox idle monitoring" <<< "$out"
+grep -Fq "Error: Could not initialize sandbox container" <<< "$out"
 container=$(sed -n 's/.*Stopping any existing container: //p' <<< "$out")
 test -n "$container"
 docker inspect --type container "$container" > /dev/null 2>&1 && exit 1
