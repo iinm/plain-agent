@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+
+set -eu -o pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export PATH=$SCRIPT_DIR/bin:$PATH
+
+cd "$SCRIPT_DIR"
+
+minimal_dockerfile=examples/minimal/Dockerfile
+temp_dir=$(mktemp -d)
+
+on_exit() {
+  status=$?
+  rm -rf "$temp_dir"
+  return "$status"
+}
+
+trap 'on_exit' EXIT
+
+
+echo "case: preset base image follows the example kept up to date by Dependabot"
+actual=$(plain-sandbox print_preset_dockerfile | grep FROM | awk '{ print $2 }')
+expected=$(grep FROM "$minimal_dockerfile" | awk '{ print $2 }')
+test "$actual" = "$expected"
+
+
+echo "case: preset base image can be overridden by an environment variable"
+# when:
+actual=$(PLAIN_SANDBOX_PRESET_BASE_IMAGE="debian:bookworm-slim" plain-sandbox print_preset_dockerfile | grep FROM | awk '{ print $2 }')
+# then:
+test "$actual" = "debian:bookworm-slim"
+
+
+echo "case: --help option displays help message"
+# when/then:
+"$SCRIPT_DIR/bin/plain-sandbox" --help | grep -qE "^Usage"
+
+
+echo "case: no arguments display help message to stderr"
+# when:
+out=$(plain-sandbox 3>&1 1>/dev/null 2>&3) || status=$?
+# then:
+test "$status" -ne 0
+grep -qE "^Usage" <<< "$out"
+
+
+echo "case: unknown option causes an error"
+# when:
+out=$(plain-sandbox --no-such-option 3>&1 1>/dev/null 2>&3) || status=$?
+# then:
+test "$status" -ne 0
+grep -qE "^Error: Unknown option: --no-such-option" <<< "$out"
+
+
+echo "case: --dry-run option displays the command that would be executed"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" touch test)
+# then:
+grep -qE "DRY_RUN: docker exec .+ touch test" <<< "$out"
+# then:
+test ! -e test
+
+
+echo "case: --platform option specifies the platform for the container"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --platform linux/amd64 true)
+# then:
+grep -qE "DRY_RUN: docker build .+ --platform linux/amd64" <<< "$out"
+grep -qE "DRY_RUN: docker run .+ --platform linux/amd64" <<< "$out"
+
+
+echo "case: --tty option enables tty allocation"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --tty true)
+# then:
+grep -qE "DRY_RUN: docker exec .+ --tty" <<< "$out"
+
+
+echo "case: --no-cache option disables the cache during the image build"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --no-cache true)
+# then:
+grep -qE "DRY_RUN: docker build .+ --no-cache" <<< "$out"
+
+
+echo "case: host timezone is applied to the container"
+# when:
+out=$(env TZ="Asia/Tokyo" plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --no-cache true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env TZ=Asia/Tokyo" <<< "$out"
+
+
+echo "case: host TERM is forwarded to the container"
+# when:
+out=$(env TERM="xterm-256color" plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --no-cache true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env TERM=xterm-256color" <<< "$out"
+
+
+echo "case: --env-file option passes env file to docker run"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --env-file .env true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env-file .env" <<< "$out"
+
+echo "case: --env option passes environment variables to docker run"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --env FOO=bar true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env FOO=bar" <<< "$out"
+
+
+echo "case: --env option can be specified multiple times"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --env FOO=bar --env BAZ=qux true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env FOO=bar" <<< "$out"
+grep -qE "DRY_RUN: docker run .+ --env BAZ=qux" <<< "$out"
+
+
+echo "case: --volume option creates and mounts volume"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --volume bin true)
+# then:
+grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--bin,target=/.+/sandbox/bin,consistency=delegated" <<< "$out"
+
+
+echo "case: --volume-each option creates and mounts volume"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --volume-each package.json:node_modules true)
+# then:
+grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--examples-nodejs-monorepo-node_modules,target=/.+/nodejs-monorepo/node_modules,consistency=delegated" <<< "$out"
+
+
+echo "case: --volume-each option creates and mounts volume (omit manifest)"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --volume-each node_modules true)
+# then:
+grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--examples-nodejs-monorepo-node_modules,target=/.+/nodejs-monorepo/node_modules,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option mounts host path with explicit container path"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --mount-readonly bin:/mnt/bin-readonly --mount-writable bin:/mnt/bin-writable true)
+# then:
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/mnt/bin-readonly,readonly,consistency=delegated" <<< "$out"
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/mnt/bin-writable,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option resolves relative container path from working directory"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --mount-readonly bin:mnt/bin-readonly --mount-writable bin:mnt/bin-writable true)
+# then:
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/mnt/bin-readonly,readonly,consistency=delegated" <<< "$out"
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/mnt/bin-writable,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option uses resolved host path as container path when container path is omitted"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --mount-readonly bin --mount-writable bin true)
+# then:
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/bin,readonly,consistency=delegated" <<< "$out"
+grep -qE " --mount type=bind,source=/.+/sandbox/bin,target=/.+/sandbox/bin,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option expands a host path relative to HOME"
+# given:
+mount_source="$(pwd -P)/bin"
+# when:
+out=$(BASH_COMPAT=3.2 HOME="$PWD" plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" \
+  --mount-readonly '~/bin:/mnt/bin-ro' --mount-writable '~/bin:/mnt/bin-rw' true)
+# then:
+grep -Fq -- "--mount type=bind,source=$mount_source,target=/mnt/bin-ro,readonly,consistency=delegated" <<< "$out"
+grep -Fq -- "--mount type=bind,source=$mount_source,target=/mnt/bin-rw,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option accepts a host path containing a space"
+# given:
+spaced_dir="$temp_dir/dir with space"
+mkdir -p "$spaced_dir"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --mount-readonly "$spaced_dir:/mnt/spaced" true)
+# then:
+grep -Fq -- " --mount type=bind,source=${spaced_dir},target=/mnt/spaced,readonly,consistency=delegated" <<< "$out"
+
+
+echo "case: --publish option publish port to host"
+# when:
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --publish 8000:8000 true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --publish 127.0.0.1:8000:8000" <<< "$out"
+
+
+echo "case: host timezone is detected from the system clock"
+# when:
+out=$(env -u TZ plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" true)
+# then:
+grep -qE "DRY_RUN: docker run .+ --env TZ=([A-Za-z0-9_+-]+/)?[A-Za-z0-9_+-]+( |$)" <<< "$out"
+
+
+echo "case: the init lock is taken before the sandbox starts"
+# given:
+fake_home="$temp_dir/home"
+lock_workdir="$temp_dir/lock-workdir"
+mkdir -p "$fake_home" "$lock_workdir"
+# when:
+status=0
+out=$(cd "$lock_workdir" && HOME="$fake_home" plain-sandbox --verbose --dockerfile no-such-dockerfile true 2>&1) || status=$?
+# then:
+test "$status" -ne 0
+grep -Fq "Error: Dockerfile not found: no-such-dockerfile" <<< "$out"
+test "$(ls "$fake_home/.cache/plain-sandbox" | wc -l | tr -d ' ')" -eq 1
