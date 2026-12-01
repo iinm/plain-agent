@@ -122,10 +122,10 @@ export function createSubagentManager(agentRoles, handlers) {
   /**
    * Switch back to the main agent role and read the memory file.
    * @param {SwitchToMainAgentInput} input
-   * @param {import("./fileAccess.mjs").FileTarget} [target]
+   * @param {import("./fileAccess.mjs").FileAccess} fileAccess
    * @returns {Promise<SwitchToMainAgentResult>}
    */
-  async function switchToMainAgent(input, target) {
+  async function switchToMainAgent(input, fileAccess) {
     if (subagents.length === 0) {
       return {
         success: false,
@@ -136,7 +136,7 @@ export function createSubagentManager(agentRoles, handlers) {
     try {
       return {
         success: true,
-        memoryContent: await readMemoryFile(input, target),
+        memoryContent: await readMemoryFile(input, fileAccess),
       };
     } catch (error) {
       return {

@@ -1,8 +1,11 @@
 import assert from "node:assert";
 import fs from "node:fs/promises";
 import { afterEach, describe, it } from "node:test";
+import { createFileAccess } from "../fileAccess.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
-import { readFileTool } from "./readFile.mjs";
+import { createReadFileTool } from "./readFile.mjs";
+
+const readFileTool = createReadFileTool(createFileAccess());
 
 describe("readFileTool", () => {
   /** @type {(() => Promise<void>)[]} */

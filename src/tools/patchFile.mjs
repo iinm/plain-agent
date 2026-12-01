@@ -3,7 +3,7 @@
  * @import { PatchBlock, PatchFileInput, PatchOriginalLines } from './patchFile'
  */
 
-import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
+import { createFileTargetResolver } from "../fileAccess.mjs";
 import { diffLines } from "../utils/diffLines.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
@@ -19,20 +19,18 @@ export class PatchPreviewTimeoutError extends Error {
 }
 
 /**
- * @param {string} [nonce]
- * @param {{ files?: import("../fileAccess.mjs").FileAccess, canReadPreview?: import("../fileAccess.mjs").FileReadPolicy }} [options]
+ * @param {string | undefined} nonce
+ * @param {{ fileAccess: import("../fileAccess.mjs").FileAccess, canReadPreview?: import("../fileAccess.mjs").FileReadPolicy }} options
  * @returns {Tool & {readPreview: (input: PatchFileInput) => Promise<string[] | PatchOriginalLines | undefined>}}
  */
-export function createPatchFileTool(
-  nonce = Math.random().toString(36).substring(2, 5),
-  { files = createFileAccess(), canReadPreview } = {},
-) {
+export function createPatchFileTool(nonce, { fileAccess, canReadPreview }) {
+  const nonceValue = nonce ?? Math.random().toString(36).substring(2, 5);
   /** @type {Map<PatchFileInput, {source: string, lines: PatchOriginalLines}>} */
   const snapshots = new Map();
   // Keep settled entries to prevent later previews from reading the patched file.
   /** @type {WeakMap<PatchFileInput, Promise<void>>} */
   const previewCaptureDone = new WeakMap();
-  const resolveFileTarget = createFileTargetResolver(files);
+  const resolveFileTarget = createFileTargetResolver(fileAccess);
 
   return {
     resolveFileTarget,
@@ -46,7 +44,7 @@ export function createPatchFileTool(
 
       const signal = AbortSignal.timeout(PATCH_PREVIEW_TIMEOUT_MS);
       const preview = await noThrow(async () => {
-        const authorized = await files.authorizeRead(
+        const authorized = await fileAccess.authorizeRead(
           target,
           canReadPreview,
           signal,
@@ -91,19 +89,19 @@ When editing multiple locations in the same file, include all blocks in a single
           patch: {
             description: `
 Format — a single patch string may contain multiple blocks:
-REPLACE ${nonce} {start}:{startHash}-{end}:{endHash}
+REPLACE ${nonceValue} {start}:{startHash}-{end}:{endHash}
 replacement for lines {start}-{end}
-REPLACE ${nonce} {N}:{hash}
+REPLACE ${nonceValue} {N}:{hash}
 replace just that one line
-REPLACE ${nonce} {start}:{startHash}-{end}:{endHash}
+REPLACE ${nonceValue} {start}:{startHash}-{end}:{endHash}
 (empty body deletes the range)
-INSERT_AFTER ${nonce} {N}:{afterHash}
+INSERT_AFTER ${nonceValue} {N}:{afterHash}
 new content after line N
-INSERT_AFTER ${nonce} 0
+INSERT_AFTER ${nonceValue} 0
 content at beginning of file
 
 - Each block's content starts right after its header line and ends at the next header or the end of the string. Any blank lines between the header and the content become part of the replacement.
-- The nonce "${nonce}" is constant; always use the exact value shown above.
+- The nonce "${nonceValue}" is constant; always use the exact value shown above.
 - Hashes are 2-character hex hashes of each line's full content as shown by read_file.
             `.trim(),
             type: "string",
@@ -115,22 +113,22 @@ content at beginning of file
 
     /**
      * @param {PatchFileInput} input
-     * @param {import("../fileAccess.mjs").FileTarget} [target]
      * @returns {Promise<string | Error>}
      */
-    impl: async (input, target) =>
+    impl: async (input) =>
       await noThrow(async () => {
         const { filePath, patch } = input;
-        const blocks = parseBlocks(patch, nonce);
+        const blocks = parseBlocks(patch, nonceValue);
         if (blocks.length === 0) {
           throw new Error(
-            `No patch blocks found. Each block must start with "REPLACE ${nonce} ..." or "INSERT_AFTER ${nonce} ...".`,
+            `No patch blocks found. Each block must start with "REPLACE ${nonceValue} ..." or "INSERT_AFTER ${nonceValue} ...".`,
           );
         }
 
-        const original = await readOriginal(input, blocks, target);
+        const file = await resolveFileTarget(input);
+        const original = await readOriginal(input, blocks, file);
         const newContent = applyBlocks(original, blocks);
-        await files.writeFile(target?.realPath ?? filePath, newContent);
+        await fileAccess.writeFile(file.realPath, newContent);
 
         return `Patched file: ${filePath}`;
       }),
@@ -150,18 +148,15 @@ content at beginning of file
   /**
    * @param {PatchFileInput} input
    * @param {PatchBlock[]} blocks
-   * @param {import("../fileAccess.mjs").FileTarget} [target]
+   * @param {import("../fileAccess.mjs").FileTargetPath} file
    */
-  async function readOriginal(input, blocks, target) {
+  async function readOriginal(input, blocks, file) {
     if (canReadPreview) {
       const capture = Promise.withResolvers();
       previewCaptureDone.set(input, capture.promise);
       try {
         const authorized = await noThrow(async () =>
-          files.authorizeRead(
-            target ?? (await resolveFileTarget(input)),
-            canReadPreview,
-          ),
+          fileAccess.authorizeRead(file, canReadPreview),
         );
         if (authorized && !(authorized instanceof Error)) {
           const bytes = await authorized.read();
@@ -184,9 +179,7 @@ content at beginning of file
         capture.resolve(undefined);
       }
     }
-    return (await files.readFile(target?.realPath ?? input.filePath)).toString(
-      "utf8",
-    );
+    return (await fileAccess.readFile(file.realPath)).toString("utf8");
   }
 }
 
@@ -199,11 +192,7 @@ content at beginning of file
 export function parseBlocks(patch, nonce) {
   const replacePrefix = `REPLACE ${nonce} `;
   const insertPrefix = `INSERT_AFTER ${nonce} `;
-  const lines = patch.split("\n");
-  // Drop trailing empty element produced by split() when patch ends with \n.
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
+  const lines = splitFileLines(patch);
   // Find all header line indices
   /** @type {number[]} */
   const headerIndices = [];
@@ -263,14 +252,9 @@ export function parseBlocks(patch, nonce) {
  * @returns {string}
  */
 export function applyBlocks(original, blocks) {
-  const hasTrailingNewline = original.endsWith("\n");
-  const lines = original.split("\n");
-  // Drop the trailing empty element produced by split() for both
-  // newline-terminated content and an empty input. This keeps line counts
-  // consistent with read_file (an empty file reports 0 lines).
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
+  const newline = detectNewline(original);
+  const hasTrailingNewline = /(?:\r\n|\n|\r)$/.test(original);
+  const lines = splitFileLines(original);
   const totalLines = lines.length;
 
   validateBlocks(blocks, totalLines);
@@ -333,9 +317,9 @@ export function applyBlocks(original, blocks) {
     }
   }
 
-  let result = lines.join("\n");
+  let result = lines.join(newline);
   if (hasTrailingNewline) {
-    result += "\n";
+    result += newline;
   }
   return result;
 }
@@ -673,17 +657,29 @@ function normalizeOriginalSource(originalLines) {
 }
 
 /**
- * Split file content into 1-based lines, dropping the trailing empty element
- * produced when the content ends with a newline. Mirrors {@link applyBlocks}'s
- * own line indexing so snapshot line numbers match read_file / patch offsets.
+ * Split a patch string or file content into 1-based lines, dropping the
+ * trailing empty element produced when the content ends with a newline.
+ * Treats CRLF, LF and lone CR as line breaks and strips the break, so line
+ * contents never keep a trailing "\r".
  *
  * @param {string} content
  * @returns {string[]}
  */
 function splitFileLines(content) {
-  const lines = content.split("\n");
+  const lines = content.split(/\r\n|\n|\r/);
   if (lines.length > 0 && lines[lines.length - 1] === "") {
     lines.pop();
   }
   return lines;
+}
+
+/**
+ * Newline sequence used to join patched lines. Preserves CRLF for files that
+ * use it; otherwise uses LF.
+ *
+ * @param {string} content
+ * @returns {"\r\n" | "\n"}
+ */
+function detectNewline(content) {
+  return content.includes("\r\n") ? "\r\n" : "\n";
 }

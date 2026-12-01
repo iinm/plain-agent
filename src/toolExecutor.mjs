@@ -230,11 +230,7 @@ export function createToolExecutor(toolByName, options = {}) {
     }
 
     const { input } = toolUse;
-    const result = tool.resolveFileTarget
-      ? await noThrow(async () =>
-          tool.impl(input, await tool.resolveFileTarget?.(input)),
-        )
-      : await tool.impl(input);
+    const result = await noThrow(() => tool.impl(input));
     if (result instanceof Error) {
       return createErrorResult(toolUse, result.message);
     }

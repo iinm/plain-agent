@@ -2,19 +2,15 @@
  * @import { Tool, ToolImplementation } from '../tool'
  */
 
-import {
-  createFileAccess,
-  createFileTargetResolver,
-  MEMORY_TARGET,
-} from "../fileAccess.mjs";
+import { createFileTargetResolver, MEMORY_TARGET } from "../fileAccess.mjs";
 
 export const switchToMainAgentToolName = "switch_to_main_agent";
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
-export function createSwitchToMainAgentTool(files = createFileAccess()) {
+export function createSwitchToMainAgentTool(fileAccess) {
   /** @type {ToolImplementation} */
   let impl = async () => {
     throw new Error("Not implemented");
@@ -22,7 +18,7 @@ export function createSwitchToMainAgentTool(files = createFileAccess()) {
 
   /** @type {Tool} */
   const tool = {
-    resolveFileTarget: createFileTargetResolver(files, MEMORY_TARGET),
+    resolveFileTarget: createFileTargetResolver(fileAccess, MEMORY_TARGET),
     def: {
       name: switchToMainAgentToolName,
       description: "Switch back to the main agent role and report the result.",
@@ -45,7 +41,7 @@ export function createSwitchToMainAgentTool(files = createFileAccess()) {
     },
 
     injectImpl(fn) {
-      impl = fn;
+      impl = (input) => fn(input, fileAccess);
     },
   };
 

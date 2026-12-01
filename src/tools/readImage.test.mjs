@@ -1,7 +1,10 @@
 import assert from "node:assert";
 import fs from "node:fs/promises";
 import { afterEach, describe, it } from "node:test";
-import { readImageTool } from "./readImage.mjs";
+import { createFileAccess } from "../fileAccess.mjs";
+import { createReadImageTool } from "./readImage.mjs";
+
+const readImageTool = createReadImageTool(createFileAccess());
 
 const SAMPLE_IMAGE_PATH = "src/utils/test/iinm.png";
 

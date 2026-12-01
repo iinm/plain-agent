@@ -3,7 +3,7 @@
  * @import { PauseSignal } from "./agentLoop.mjs";
  * @import { SystemMessage } from "./model"
  * @import { Tool, ToolDefinition } from "./tool"
- * @import { FileTarget } from "./fileAccess.mjs"
+ * @import { FileAccess } from "./fileAccess.mjs"
  * @import { CompactContextInput } from "./tools/compactContext"
  * @import { SwitchToSubagentInput } from "./tools/switchToSubagent"
  * @import { SwitchToMainAgentInput } from "./tools/switchToMainAgent"
@@ -106,10 +106,10 @@ export function createAgent({
 
   /**
    * @param {SwitchToMainAgentInput} input
-   * @param {FileTarget} [target]
+   * @param {FileAccess} fileAccess
    */
-  const switchToMainAgentImpl = async (input, target) => {
-    const result = await subagentManager.switchToMainAgent(input, target);
+  const switchToMainAgentImpl = async (input, fileAccess) => {
+    const result = await subagentManager.switchToMainAgent(input, fileAccess);
     if (!result.success) {
       return new Error(result.error);
     }
@@ -118,9 +118,9 @@ export function createAgent({
 
   /**
    * @param {Record<string, unknown>} rawInput
-   * @param {FileTarget} [target]
+   * @param {FileAccess} fileAccess
    */
-  const compactContextImpl = async (rawInput, target) => {
+  const compactContextImpl = async (rawInput, fileAccess) => {
     if (subagentManager.isSubagentActive()) {
       return new Error(
         "compact_context cannot be used while running as a subagent. " +
@@ -128,7 +128,7 @@ export function createAgent({
       );
     }
     const input = /** @type {CompactContextInput} */ (rawInput);
-    return await readMemoryForCompaction(input, target);
+    return await readMemoryForCompaction(input, fileAccess);
   };
 
   /** @type {Map<string, Tool>} */

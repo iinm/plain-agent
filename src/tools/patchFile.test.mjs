@@ -14,6 +14,7 @@ import {
 
 describe("patchFileTool", () => {
   const patchFileTool = createPatchFileTool("012", {
+    fileAccess: createFileAccess(),
     canReadPreview: () => true,
   });
 
@@ -23,16 +24,24 @@ describe("patchFileTool", () => {
   const generateRandomString = () => Math.random().toString(36).substring(2);
 
   /**
-   * @param {string[]} lines
+   * @param {string} content
    * @returns {Promise<string>}
    */
-  const writeTmp = async (lines) => {
+  const writeTmpRaw = async (content) => {
     const tmpFilePath = `tmp/patchFileTest-${generateRandomString()}.txt`;
     await fs.mkdir("tmp", { recursive: true });
-    await fs.writeFile(tmpFilePath, lines.join("\n"));
+    await fs.writeFile(tmpFilePath, content, "utf8");
     cleanups.push(() => fs.unlink(tmpFilePath));
     return tmpFilePath;
   };
+
+  /**
+   * @param {string[]} lines
+   * @returns {Promise<string>}
+   */
+  const writeTmp = (lines) => writeTmpRaw(lines.join("\n"));
+
+  const CRLF_CONTENT = "alpha\r\nbravo\r\ncharlie\r\n";
 
   afterEach(async () => {
     for (const cleanup of [...cleanups].reverse()) {
@@ -599,6 +608,42 @@ describe("patchFileTool", () => {
       ["alpha", "bravo", "charlie", "delta"].join("\n"),
     );
   });
+
+  // --- 改行コード (2 tests) ---
+
+  it("patches a CRLF file and preserves CRLF line endings", async () => {
+    // given:
+    const tmpFilePath = await writeTmpRaw(CRLF_CONTENT);
+    const patch = [
+      `REPLACE 012 2:${lineHash("bravo")}-2:${lineHash("bravo")}`,
+      "BRAVO!",
+    ].join("\n");
+
+    // when:
+    const result = await patchFileTool.impl({ filePath: tmpFilePath, patch });
+
+    // then:
+    assert.equal(result, `Patched file: ${tmpFilePath}`);
+    assert.equal(
+      await fs.readFile(tmpFilePath, "utf8"),
+      "alpha\r\nBRAVO!\r\ncharlie\r\n",
+    );
+  });
+
+  it("previews CRLF lines without trailing carriage returns", async () => {
+    // given:
+    const tmpFilePath = await writeTmpRaw(CRLF_CONTENT);
+    const input = {
+      filePath: tmpFilePath,
+      patch: `REPLACE 012 2:${lineHash("bravo")}\nBRAVO!`,
+    };
+
+    // when:
+    const preview = await patchFileTool.readPreview(input);
+
+    // then:
+    assert.deepEqual(preview, ["alpha", "bravo", "charlie"]);
+  });
 });
 
 describe("parseBlocks", () => {
@@ -894,6 +939,7 @@ describe("renderPatchBlock with sparse original lines", () => {
 });
 describe("patch preview snapshots", () => {
   const patchFileTool = createPatchFileTool("012", {
+    fileAccess: createFileAccess(),
     canReadPreview: () => true,
   });
 
@@ -914,6 +960,15 @@ describe("patch preview snapshots", () => {
     return tmpFilePath;
   };
 
+  /**
+   * @param {string} filePath
+   * @returns {{ filePath: string, patch: string }}
+   */
+  const replaceOriginal = (filePath) => ({
+    filePath,
+    patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
+  });
+
   afterEach(async () => {
     for (const cleanup of [...cleanups].reverse()) {
       await cleanup();
@@ -924,14 +979,14 @@ describe("patch preview snapshots", () => {
   it("shows the diff even when resolving the target exceeds the preview timeout", async (t) => {
     // given:
     const filePath = await writeTmp(["original"]);
-    const files = createFileAccess();
+    const fileAccess = createFileAccess();
     const finishResolution = Promise.withResolvers();
     const tool = createPatchFileTool("012", {
-      files: {
-        ...files,
+      fileAccess: {
+        ...fileAccess,
         async resolveToolTarget(input, spec) {
           await finishResolution.promise;
-          return files.resolveToolTarget(input, spec);
+          return fileAccess.resolveToolTarget(input, spec);
         },
       },
       canReadPreview: () => true,
@@ -945,10 +1000,7 @@ describe("patch preview snapshots", () => {
     });
 
     // when: time elapses while the path resolution is still pending.
-    const preview = tool.readPreview({
-      filePath,
-      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-    });
+    const preview = tool.readPreview(replaceOriginal(filePath));
     for (const deadline of deadlines) deadline.abort();
     finishResolution.resolve(undefined);
 
@@ -959,11 +1011,8 @@ describe("patch preview snapshots", () => {
   it("uses the execution snapshot if the patch starts during a preview read", async () => {
     // given:
     const filePath = await writeTmp(["original"]);
-    const input = {
-      filePath,
-      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-    };
-    const files = createFileAccess();
+    const input = replaceOriginal(filePath);
+    const fileAccess = createFileAccess();
     const previewReading = Promise.withResolvers();
     const snapshotReading = Promise.withResolvers();
     const finishPreviewRead = Promise.withResolvers();
@@ -971,8 +1020,8 @@ describe("patch preview snapshots", () => {
     const writeStarted = Promise.withResolvers();
     const finishWrite = Promise.withResolvers();
     const tool = createPatchFileTool("012", {
-      files: {
-        ...files,
+      fileAccess: {
+        ...fileAccess,
         async authorizeRead(target) {
           return {
             source: target.realPath,
@@ -991,7 +1040,7 @@ describe("patch preview snapshots", () => {
         async writeFile(...args) {
           writeStarted.resolve(undefined);
           await finishWrite.promise;
-          await files.writeFile(...args);
+          await fileAccess.writeFile(...args);
         },
       },
       canReadPreview: () => true,
@@ -1027,26 +1076,22 @@ describe("patch preview snapshots", () => {
   it("times out the preview without interrupting or retrying the execution read", async (t) => {
     // given:
     const filePath = await writeTmp(["original"]);
-    const input = {
-      filePath,
-      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-    };
+    const input = replaceOriginal(filePath);
     const previewDeadline = new AbortController();
     t.mock.method(AbortSignal, "timeout", () => previewDeadline.signal);
-    const files = createFileAccess();
-    const fallbackRead = t.mock.method(files, "readFile");
+    const fileAccess = createFileAccess();
+    const fallbackRead = t.mock.method(fileAccess, "readFile");
     const snapshotReading = Promise.withResolvers();
     const finishSnapshotRead = Promise.withResolvers();
     const tool = createPatchFileTool("012", {
-      files: {
-        ...files,
-        async authorizeRead(target, _canRead, signal) {
+      fileAccess: {
+        ...fileAccess,
+        async authorizeRead(target) {
           return {
             source: target.realPath,
             async read() {
               snapshotReading.resolve(undefined);
               await finishSnapshotRead.promise;
-              signal?.throwIfAborted();
               return Buffer.from("original");
             },
           };
@@ -1073,6 +1118,49 @@ describe("patch preview snapshots", () => {
     assert.equal(fallbackRead.mock.callCount(), 0);
   });
 
+  it("aborts a local read when the preview deadline expires", async (t) => {
+    // given:
+    const filePath = await writeTmp(["original"]);
+    const previewDeadline = new AbortController();
+    t.mock.method(AbortSignal, "timeout", () => previewDeadline.signal);
+    const readStarted = Promise.withResolvers();
+    const finishRead = Promise.withResolvers();
+    const fileAccess = createFileAccess();
+    const tool = createPatchFileTool("012", {
+      fileAccess: {
+        ...fileAccess,
+        async authorizeRead(target, canRead, signal) {
+          const authorized = await fileAccess.authorizeRead(
+            target,
+            canRead,
+            signal,
+          );
+          if (!authorized) return authorized;
+          return {
+            source: authorized.source,
+            async read(maxBytes) {
+              readStarted.resolve(undefined);
+              await finishRead.promise;
+              return authorized.read(maxBytes);
+            },
+          };
+        },
+      },
+      canReadPreview: () => true,
+    });
+    const input = replaceOriginal(filePath);
+
+    // when: the deadline expires while the local read is pending.
+    const preview = tool.readPreview(input);
+    await readStarted.promise;
+    previewDeadline.abort();
+    finishRead.resolve(undefined);
+
+    // then:
+    await assert.rejects(preview, PatchPreviewTimeoutError);
+    assert.equal(await fs.readFile(filePath, "utf8"), "original");
+  });
+
   for (const { name, failure, message } of [
     {
       name: "fails",
@@ -1087,20 +1175,17 @@ describe("patch preview snapshots", () => {
     it(`does not retry or write when the execution read ${name}`, async (t) => {
       // given:
       const filePath = await writeTmp(["original"]);
-      const input = {
-        filePath,
-        patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-      };
-      const files = createFileAccess();
-      const readFile = t.mock.method(files, "readFile");
-      const writeFile = t.mock.method(files, "writeFile");
+      const input = replaceOriginal(filePath);
+      const fileAccess = createFileAccess();
+      const readFile = t.mock.method(fileAccess, "readFile");
+      const writeFile = t.mock.method(fileAccess, "writeFile");
       const read = t.mock.fn(async () => {
         if (failure) throw failure;
         return undefined;
       });
       const tool = createPatchFileTool("012", {
-        files: {
-          ...files,
+        fileAccess: {
+          ...fileAccess,
           async authorizeRead(target) {
             return { source: target.realPath, read };
           },
@@ -1125,24 +1210,21 @@ describe("patch preview snapshots", () => {
     it(`does not wait for the execution read when preview capture was unavailable: ${reason}`, async (t) => {
       // given:
       const filePath = await writeTmp(["original"]);
-      const input = {
-        filePath,
-        patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-      };
-      const files = createFileAccess();
+      const input = replaceOriginal(filePath);
+      const fileAccess = createFileAccess();
       const readStarted = Promise.withResolvers();
       const finishRead = Promise.withResolvers();
-      const readFile = files.readFile;
+      const readFile = fileAccess.readFile;
       /** @type {typeof readFile} */
       const gatedRead = async (...args) => {
         readStarted.resolve(undefined);
         await finishRead.promise;
         return readFile(...args);
       };
-      const executionRead = t.mock.method(files, "readFile", gatedRead);
+      const executionRead = t.mock.method(fileAccess, "readFile", gatedRead);
       let canRead = false;
       const tool = createPatchFileTool("012", {
-        files,
+        fileAccess,
         canReadPreview: () => {
           if (!canRead && reason === "authorization error") {
             throw new Error(reason);
@@ -1175,13 +1257,37 @@ describe("patch preview snapshots", () => {
     });
   }
 
+  it("falls back to the resolved target when preview authorization fails", async (t) => {
+    // given:
+    const filePath = await writeTmp(["original"]);
+    const realPath = await fs.realpath(filePath);
+    const input = replaceOriginal(filePath);
+    const fileAccess = createFileAccess();
+    const readFile = t.mock.method(fileAccess, "readFile");
+    const tool = createPatchFileTool("012", {
+      fileAccess: {
+        ...fileAccess,
+        async authorizeRead() {
+          return undefined;
+        },
+      },
+      canReadPreview: () => true,
+    });
+
+    // when: impl resolves the target itself.
+    const result = await tool.impl(input);
+
+    // then:
+    assert.notEqual(realPath, filePath);
+    assert.equal(result, `Patched file: ${filePath}`);
+    assert.equal(readFile.mock.callCount(), 1);
+    assert.equal(readFile.mock.calls[0].arguments[0], realPath);
+  });
+
   it("applies the patch to the current content rather than the earlier preview", async () => {
     // given:
     const filePath = await writeTmp(["original", "old footer"]);
-    const input = {
-      filePath,
-      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-    };
+    const input = replaceOriginal(filePath);
     assert.deepEqual(await patchFileTool.readPreview(input), [
       "original",
       "old footer",
@@ -1204,7 +1310,7 @@ describe("patch preview snapshots", () => {
       // given:
       const calls = await writeTmp([]);
       const tool = createPatchFileTool("012", {
-        files: createFileAccess({
+        fileAccess: createFileAccess({
           command: "sh",
           args: [
             "-c",
@@ -1216,16 +1322,12 @@ describe("patch preview snapshots", () => {
         canReadPreview: () => true,
       });
       const filePath = await writeTmp(["original"]);
-      const input = {
-        filePath,
-        patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-      };
+      const input = replaceOriginal(filePath);
 
       // when:
-      const target = await tool.resolveFileTarget?.(input);
       if (prePreview)
         assert.deepEqual(await tool.readPreview(input), ["original"]);
-      const result = await tool.impl(input, target);
+      const result = await tool.impl(input);
       const snapshot = await tool.readPreview(input);
 
       // then:
@@ -1247,7 +1349,10 @@ describe("patch preview snapshots", () => {
     ].join("\n");
     const input = { filePath: tmpFilePath, patch };
     let canRead = true;
-    const tool = createPatchFileTool("012", { canReadPreview: () => canRead });
+    const tool = createPatchFileTool("012", {
+      fileAccess: createFileAccess(),
+      canReadPreview: () => canRead,
+    });
 
     // when:
     await tool.impl(input);
@@ -1267,10 +1372,7 @@ describe("patch preview snapshots", () => {
   it("does not share original lines with a preview authorized for a different source", async () => {
     // given:
     const filePath = await writeTmp(["original"]);
-    const input = {
-      filePath,
-      patch: `REPLACE 012 1:${lineHash("original")}\nreplacement`,
-    };
+    const input = replaceOriginal(filePath);
     assert.equal(await patchFileTool.impl(input), `Patched file: ${filePath}`);
 
     // when: a different file is put at the resolved path.
@@ -1294,7 +1396,7 @@ describe("patch preview snapshots", () => {
     const snapshotReading = Promise.withResolvers();
     const finishSnapshotRead = Promise.withResolvers();
     const tool = createPatchFileTool("012", {
-      files: {
+      fileAccess: {
         ...createFileAccess(),
         async authorizeRead(target) {
           return {

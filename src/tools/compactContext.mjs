@@ -4,7 +4,6 @@
  */
 
 import {
-  createFileAccess,
   createFileTargetResolver,
   MEMORY_TARGET,
   readMemoryFile,
@@ -14,10 +13,10 @@ import { noThrow } from "../utils/noThrow.mjs";
 export const compactContextToolName = "compact_context";
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
-export function createCompactContextTool(files = createFileAccess()) {
+export function createCompactContextTool(fileAccess) {
   /** @type {ToolImplementation} */
   let impl = async () => {
     throw new Error("Not implemented");
@@ -25,7 +24,7 @@ export function createCompactContextTool(files = createFileAccess()) {
 
   /** @type {Tool} */
   const tool = {
-    resolveFileTarget: createFileTargetResolver(files, MEMORY_TARGET),
+    resolveFileTarget: createFileTargetResolver(fileAccess, MEMORY_TARGET),
     def: {
       name: compactContextToolName,
       description:
@@ -53,7 +52,7 @@ export function createCompactContextTool(files = createFileAccess()) {
     },
 
     injectImpl(fn) {
-      impl = fn;
+      impl = (input) => fn(input, fileAccess);
     },
   };
 
@@ -64,12 +63,12 @@ export function createCompactContextTool(files = createFileAccess()) {
  * Read a memory file and return the compact_context tool result string.
  * Validates that the memoryPath is within the project memory directory.
  * @param {CompactContextInput} input
- * @param {import("../fileAccess.mjs").FileTarget} [target]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Promise<string | Error>}
  */
-export async function readMemoryForCompaction(input, target) {
+export async function readMemoryForCompaction(input, fileAccess) {
   return await noThrow(async () => {
-    const memoryContent = await readMemoryFile(input, target);
+    const memoryContent = await readMemoryFile(input, fileAccess);
 
     return [
       "Context compacted. Prior conversation has been discarded.",

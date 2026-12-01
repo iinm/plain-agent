@@ -14,8 +14,10 @@ import {
 import { createSwitchToMainAgentTool } from "./switchToMainAgent.mjs";
 
 describe("compactContextTool", () => {
+  const fileAccess = createFileAccess();
+
   it("exposes the expected tool definition", () => {
-    const tool = createCompactContextTool();
+    const tool = createCompactContextTool(fileAccess);
     assert.equal(tool.def.name, compactContextToolName);
     assert.ok(typeof tool.def.description === "string");
     const schema = /** @type {Record<string, unknown>} */ (
@@ -25,18 +27,29 @@ describe("compactContextTool", () => {
   });
 
   it("throws by default until an impl is injected", async () => {
-    const tool = createCompactContextTool();
+    const tool = createCompactContextTool(fileAccess);
     await assert.rejects(
       tool.impl({ memoryPath: "x", reason: "y" }),
       /Not implemented/,
     );
   });
 
-  it("supports injectImpl", async () => {
-    const tool = createCompactContextTool();
+  it("injects the impl with the tool's file access", async () => {
+    // given:
+    const tool = createCompactContextTool(fileAccess);
     if (!tool.injectImpl) throw new Error("injectImpl is required");
-    tool.injectImpl(async () => "ok");
-    assert.equal(await tool.impl({ memoryPath: "x", reason: "y" }), "ok");
+    let received;
+    tool.injectImpl(async (_input, injectedFileAccess) => {
+      received = injectedFileAccess;
+      return "ok";
+    });
+
+    // when:
+    const result = await tool.impl({ memoryPath: "x", reason: "y" });
+
+    // then:
+    assert.equal(result, "ok");
+    assert.equal(received, fileAccess);
   });
 });
 
@@ -62,10 +75,13 @@ describe("readMemoryForCompaction", () => {
     cleanups.push(async () => await fs.rm(memoryPath));
 
     // when:
-    const result = await readMemoryForCompaction({
-      memoryPath,
-      reason: "context is getting large",
-    });
+    const result = await readMemoryForCompaction(
+      {
+        memoryPath,
+        reason: "context is getting large",
+      },
+      createFileAccess(),
+    );
 
     // then:
     assert.equal(typeof result, "string");
@@ -82,14 +98,14 @@ describe("readMemoryForCompaction", () => {
       path.join(os.tmpdir(), "plain-agent-memory-"),
     );
     cleanups.push(() => fs.rm(sandboxDir, { recursive: true, force: true }));
-    const files = createFileAccess({
+    const fileAccess = createFileAccess({
       command: "sh",
       args: ["-c", 'cd "$1" && shift && exec "$@"', "test-wrapper", sandboxDir],
     });
     const resolveCompactionTarget =
-      createCompactContextTool(files).resolveFileTarget;
+      createCompactContextTool(fileAccess).resolveFileTarget;
     const resolveReportTarget =
-      createSwitchToMainAgentTool(files).resolveFileTarget;
+      createSwitchToMainAgentTool(fileAccess).resolveFileTarget;
     assert.ok(resolveCompactionTarget);
     assert.ok(resolveReportTarget);
     const manager = createSubagentManager(new Map(), {
@@ -114,13 +130,10 @@ describe("readMemoryForCompaction", () => {
     const compactionInput = { memoryPath, reason: "test" };
     const compacted = await readMemoryForCompaction(
       compactionInput,
-      await resolveCompactionTarget(compactionInput),
+      fileAccess,
     );
     const reportInput = { memoryPath };
-    const report = await manager.switchToMainAgent(
-      reportInput,
-      await resolveReportTarget(reportInput),
-    );
+    const report = await manager.switchToMainAgent(reportInput, fileAccess);
 
     // then:
     assert.match(String(compacted), /Sandbox report/);
@@ -137,31 +150,40 @@ describe("readMemoryForCompaction", () => {
   });
 
   it("rejects absolute paths outside of the memory directory", async () => {
-    const result = await readMemoryForCompaction({
-      memoryPath: "/etc/passwd",
-      reason: "test",
-    });
+    const result = await readMemoryForCompaction(
+      {
+        memoryPath: "/etc/passwd",
+        reason: "test",
+      },
+      createFileAccess(),
+    );
     assert.ok(result instanceof Error);
     assert.match(result.message, /Access denied/);
   });
 
   it("rejects relative paths that escape the memory directory", async () => {
-    const result = await readMemoryForCompaction({
-      memoryPath: `${AGENT_MEMORY_DIR}/../secret.md`,
-      reason: "test",
-    });
+    const result = await readMemoryForCompaction(
+      {
+        memoryPath: `${AGENT_MEMORY_DIR}/../secret.md`,
+        reason: "test",
+      },
+      createFileAccess(),
+    );
     assert.ok(result instanceof Error);
     assert.match(result.message, /Access denied/);
   });
 
   it("returns an error when the memory file does not exist", async () => {
-    const result = await readMemoryForCompaction({
-      memoryPath: path.join(
-        AGENT_MEMORY_DIR,
-        `nonexistent-${generateRandomString()}.md`,
-      ),
-      reason: "test",
-    });
+    const result = await readMemoryForCompaction(
+      {
+        memoryPath: path.join(
+          AGENT_MEMORY_DIR,
+          `nonexistent-${generateRandomString()}.md`,
+        ),
+        reason: "test",
+      },
+      createFileAccess(),
+    );
     assert.ok(result instanceof Error);
   });
 });
