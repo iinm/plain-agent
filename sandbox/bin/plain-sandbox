@@ -261,6 +261,37 @@ main() {
     esac
   done
 
+  if test "$#" -eq 0; then
+    help >&2
+    return 1
+  fi
+
+  local project_id
+  project_id="$(sha256_short 8 <<< "$(pwd)")"
+
+  # The image tag is shared by all sandbox configurations in this directory.
+  IMAGE_NAME="$(printf '%s' "${SCRIPT_NAME}--$(basename "$(pwd)")-$project_id" | tr '[:upper:]' '[:lower:]')"
+  # The lock is taken before --volume-each: macOS re-executes this script to
+  # hold the lock, so the scan must run only in the re-executed process.
+  if test "$DRY_RUN" = "no" && test -z "$INIT_LOCK_FD"; then
+    mkdir -p "$SANDBOX_CACHE_DIR"
+    local lock_path="$SANDBOX_CACHE_DIR/$IMAGE_NAME.lock"
+    if test "$(uname -s)" = "Darwin"; then
+      # macOS provides advisory file locks through its system zsh.
+      touch "$lock_path"
+      exec /bin/zsh -fc '
+        zmodload zsh/system
+        zsystem flock -e -t 300 -f fd "$1" || exit 1
+        export PLAIN_SANDBOX_INIT_LOCK_FD="$fd"
+        shift
+        exec "$@"
+      ' plain-sandbox "$lock_path" "$BASH" "$SCRIPT_PATH" "${original_args[@]}"
+    fi
+    exec 9>> "$lock_path"
+    flock -x -w 300 9
+    INIT_LOCK_FD=9
+  fi
+
   if test "${#volume_each[@]}" -gt 0; then
     for target in "${volume_each[@]}"; do
       local manifest
@@ -306,35 +337,6 @@ main() {
     "${env_vars[@]:-}"
     "$platform"
   )
-  
-  if test "$#" -eq 0; then
-    help >&2
-    return 1
-  fi
-
-  local project_id
-  project_id="$(sha256_short 8 <<< "$(pwd)")"
-
-  # The image tag is shared by all sandbox configurations in this directory.
-  IMAGE_NAME="$(printf '%s' "${SCRIPT_NAME}--$(basename "$(pwd)")-$project_id" | tr '[:upper:]' '[:lower:]')"
-  if test "$DRY_RUN" = "no" && test -z "$INIT_LOCK_FD"; then
-    mkdir -p "$SANDBOX_CACHE_DIR"
-    local lock_path="$SANDBOX_CACHE_DIR/$IMAGE_NAME.lock"
-    if test "$(uname -s)" = "Darwin"; then
-      # macOS provides advisory file locks through its system zsh.
-      touch "$lock_path"
-      exec /bin/zsh -fc '
-        zmodload zsh/system
-        zsystem flock -e -t 300 -f fd "$1" || exit 1
-        export PLAIN_SANDBOX_INIT_LOCK_FD="$fd"
-        shift
-        exec "$@"
-      ' plain-sandbox "$lock_path" "$BASH" "$SCRIPT_PATH" "${original_args[@]}"
-    fi
-    exec 9>> "$lock_path"
-    flock -x -w 300 9
-    INIT_LOCK_FD=9
-  fi
 
   # save stdout, stderr
   exec 3>&1
