@@ -3,16 +3,17 @@
  * @import { WriteFileInput } from './writeFile'
  */
 
-import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
+import { createFileTargetResolver } from "../fileAccess.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
-export function createWriteFileTool(files = createFileAccess()) {
+export function createWriteFileTool(fileAccess) {
+  const resolveFileTarget = createFileTargetResolver(fileAccess);
   return {
-    resolveFileTarget: createFileTargetResolver(files),
+    resolveFileTarget,
     def: {
       name: "write_file",
       description: "Write a file",
@@ -34,17 +35,17 @@ export function createWriteFileTool(files = createFileAccess()) {
 
     /**
      * @param {WriteFileInput} input
-     * @param {import("../fileAccess.mjs").FileTarget} [target]
      * @returns {Promise<string | Error>}
      */
-    impl: async (input, target) =>
+    impl: async (input) =>
       await noThrow(async () => {
         const invalidInput = validateWriteInput(input);
         if (invalidInput) return invalidInput;
 
         const { filePath, content } = input;
+        const target = await resolveFileTarget(input);
 
-        await files.writeFile(target?.realPath ?? filePath, content, {
+        await fileAccess.writeFile(target.realPath, content, {
           createParents: true,
         });
         return `Wrote to file: ${filePath}`;
@@ -62,8 +63,6 @@ export function createWriteFileTool(files = createFileAccess()) {
     },
   };
 }
-
-export const writeFileTool = createWriteFileTool();
 
 /** @param {Record<string, unknown>} input */
 function validateWriteInput(input) {

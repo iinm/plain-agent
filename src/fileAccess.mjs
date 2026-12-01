@@ -72,10 +72,6 @@ mkdir -p -- "$1" </dev/null && exec tee -- "$2"
  */
 /** @typedef {{ key: "filePath" | "memoryPath", within?: string }} FileTargetSpec */
 /** @typedef {ResolvedToolPath & { inputPath: string }} FileTargetPath */
-/**
- * A resolved target whose read uses the filesystem that supplied the path.
- * @typedef {FileTargetPath & { readFile: () => Promise<Buffer> }} FileTarget
- */
 
 /** @type {FileTargetSpec} */
 export const FILE_TARGET = { key: "filePath" };
@@ -85,12 +81,13 @@ export const MEMORY_TARGET = { key: "memoryPath", within: AGENT_MEMORY_DIR };
 /** @typedef {(filePath: string, target?: ResolvedToolPath) => boolean} FileReadPolicy */
 
 /**
- * Reads accept regular files only.
+ * Reads accept regular files only. The same input object shares one
+ * resolution across approval, preview and execution.
  * @typedef {Object} FileAccess
- * @property {(input: Record<string, unknown>, spec: FileTargetSpec) => Promise<FileTarget>} resolveToolTarget
- * @property {(target: FileTarget, canRead: FileReadPolicy, signal?: AbortSignal) => Promise<AuthorizedRead | undefined>} authorizeRead
- * @property {<T>(filePath: string, useStream: (stream: Readable) => Promise<T>) => Promise<T>} readStream
- * @property {(filePath: string, maxBytes?: number) => Promise<Buffer>} readFile
+ * @property {(input: Record<string, unknown>, spec: FileTargetSpec) => Promise<FileTargetPath>} resolveToolTarget
+ * @property {(target: FileTargetPath, canRead: FileReadPolicy, signal?: AbortSignal) => Promise<AuthorizedRead | undefined>} authorizeRead
+ * @property {<T>(filePath: string, useStream: (stream: Readable) => Promise<T>, maxBytes?: number, signal?: AbortSignal) => Promise<T>} readStream
+ * @property {(filePath: string, maxBytes?: number, signal?: AbortSignal) => Promise<Buffer>} readFile
  * @property {(filePath: string, content: string, options?: {createParents?: boolean}) => Promise<void>} writeFile
  */
 
@@ -112,24 +109,22 @@ export class FileSizeLimitError extends Error {
 }
 
 /**
- * @param {FileAccess} files
+ * @param {FileAccess} fileAccess
  * @param {FileTargetSpec} [spec]
- * @returns {(input: Record<string, unknown>) => Promise<FileTarget>}
+ * @returns {(input: Record<string, unknown>) => Promise<FileTargetPath>}
  */
-export function createFileTargetResolver(files, spec = FILE_TARGET) {
-  return (input) => files.resolveToolTarget(input, spec);
+export function createFileTargetResolver(fileAccess, spec = FILE_TARGET) {
+  return (input) => fileAccess.resolveToolTarget(input, spec);
 }
 
 /**
- * Read a tool's resolved memory target, or resolve it locally for direct calls.
+ * Read a tool's memory target through the filesystem used for its I/O.
  * @param {Record<string, unknown>} input
- * @param {FileTarget} [target]
+ * @param {FileAccess} fileAccess
  */
-export async function readMemoryFile(input, target) {
-  const file =
-    target ??
-    (await createFileAccess().resolveToolTarget(input, MEMORY_TARGET));
-  return (await file.readFile()).toString("utf8");
+export async function readMemoryFile(input, fileAccess) {
+  const target = await fileAccess.resolveToolTarget(input, MEMORY_TARGET);
+  return (await fileAccess.readFile(target.realPath)).toString("utf8");
 }
 
 /**
@@ -148,12 +143,13 @@ export function createFileAccess(sandbox, env) {
   const readFile = (filePath, maxBytes, signal) =>
     backend.readStream(
       filePath,
-      (stream) => collectBytes(stream, maxBytes ?? Number.POSITIVE_INFINITY),
+      (stream) =>
+        collectBytes(stream, maxBytes ?? Number.POSITIVE_INFINITY, signal),
       maxBytes,
       signal,
     );
 
-  /** @type {WeakMap<FileTargetSpec, WeakMap<Record<string, unknown>, Promise<FileTarget>>>} */
+  /** @type {WeakMap<FileTargetSpec, WeakMap<Record<string, unknown>, Promise<FileTargetPath>>>} */
   const targetsBySpec = new WeakMap();
 
   /**
@@ -196,7 +192,6 @@ export function createFileAccess(sandbox, env) {
       return {
         ...resolved,
         inputPath,
-        readFile: () => readFile(resolved.realPath),
       };
     })();
 
@@ -210,7 +205,7 @@ export function createFileAccess(sandbox, env) {
     resolveToolTarget,
     async authorizeRead(target, canRead, signal) {
       if (!canRead(target.inputPath, target)) return undefined;
-      if (!sandboxBackend) return authorizeLocalRead(target.realPath);
+      if (!sandboxBackend) return authorizeLocalRead(target.realPath, signal);
       return {
         source: target.realPath,
         read: (maxBytes) => readFile(target.realPath, maxBytes, signal),
@@ -251,8 +246,8 @@ function isWithin(directory, filePath) {
   );
 }
 
-/** @param {string} resolvedPath @returns {AuthorizedRead | undefined} */
-function authorizeLocalRead(resolvedPath) {
+/** @param {string} resolvedPath @param {AbortSignal} [signal] @returns {AuthorizedRead | undefined} */
+function authorizeLocalRead(resolvedPath, signal) {
   const target = noThrowSync(() => {
     const stats = statSync(resolvedPath);
     if (!stats.isFile()) return undefined;
@@ -263,11 +258,13 @@ function authorizeLocalRead(resolvedPath) {
   return {
     source: JSON.stringify(target),
     async read(maxBytes = Number.POSITIVE_INFINITY) {
+      signal?.throwIfAborted();
       const opened = await fs.open(
         target.resolvedPath,
         constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
       );
       try {
+        signal?.throwIfAborted();
         const stats = await opened.stat();
         if (
           !stats.isFile() ||
@@ -280,6 +277,7 @@ function authorizeLocalRead(resolvedPath) {
         return await collectBytes(
           opened.createReadStream({ autoClose: false }),
           maxBytes,
+          signal,
         );
       } finally {
         await opened.close();
@@ -288,11 +286,12 @@ function authorizeLocalRead(resolvedPath) {
   };
 }
 
-/** @param {Readable} stream @param {number} maxBytes */
-async function collectBytes(stream, maxBytes) {
+/** @param {Readable} stream @param {number} maxBytes @param {AbortSignal} [signal] */
+async function collectBytes(stream, maxBytes, signal) {
   const chunks = [];
   let length = 0;
   for await (const chunk of stream) {
+    signal?.throwIfAborted();
     length += chunk.length;
     if (length > maxBytes) throw new FileSizeLimitError(length);
     chunks.push(chunk);
@@ -303,15 +302,18 @@ async function collectBytes(stream, maxBytes) {
 /** @returns {FileBackend} */
 function localFileAccess() {
   return {
-    async readStream(filePath, useStream, maxBytes = Number.POSITIVE_INFINITY) {
+    async readStream(filePath, useStream, maxBytes, signal) {
+      const limit = maxBytes ?? Number.POSITIVE_INFINITY;
+      signal?.throwIfAborted();
       const file = await fs.open(
         filePath,
         constants.O_RDONLY | constants.O_NONBLOCK,
       );
       try {
+        signal?.throwIfAborted();
         const stats = await file.stat();
         if (!stats.isFile()) throw new Error("Expected a regular file");
-        if (stats.size > maxBytes) throw new FileSizeLimitError(stats.size);
+        if (stats.size > limit) throw new FileSizeLimitError(stats.size);
         return await useStream(file.createReadStream({ autoClose: false }));
       } finally {
         await file.close();

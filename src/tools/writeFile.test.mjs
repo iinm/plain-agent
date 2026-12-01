@@ -1,13 +1,43 @@
 import assert from "node:assert";
 import fs from "node:fs/promises";
 import { afterEach, describe, it } from "node:test";
-import { createWriteFileTool, writeFileTool } from "./writeFile.mjs";
+import { createFileAccess } from "../fileAccess.mjs";
+import { createWriteFileTool } from "./writeFile.mjs";
+
+const writeFileTool = createWriteFileTool(createFileAccess());
 
 describe("writeFileTool", () => {
   /** @type {(() => Promise<void>)[]} */
   const cleanups = [];
 
   const generateRandomString = () => Math.random().toString(36).substring(2);
+
+  const createRecordingTool = () => {
+    /** @type {{ resolve: number, writes: string[] }} */
+    const calls = { resolve: 0, writes: [] };
+    const tool = createWriteFileTool({
+      authorizeRead: async () => undefined,
+      resolveToolTarget: async (input) => {
+        calls.resolve += 1;
+        return {
+          workingDir: "",
+          realPath: `resolved:${String(input.filePath)}`,
+          gitManaged: false,
+          inputPath: String(input.filePath),
+        };
+      },
+      readStream: async () => {
+        throw new Error("unexpected read");
+      },
+      readFile: async () => {
+        throw new Error("unexpected read");
+      },
+      writeFile: async (filePath) => {
+        calls.writes.push(filePath);
+      },
+    });
+    return { tool, calls };
+  };
 
   afterEach(async () => {
     for (const cleanup of [...cleanups].reverse()) {
@@ -16,24 +46,9 @@ describe("writeFileTool", () => {
     cleanups.length = 0;
   });
 
-  it("rejects invalid inputs before asking the backend to write", async () => {
+  it("rejects invalid inputs before resolving or writing", async () => {
     // given:
-    let writes = 0;
-    const tool = createWriteFileTool({
-      authorizeRead: async () => undefined,
-      resolveToolTarget: async () => {
-        throw new Error("unexpected resolution");
-      },
-      readStream: async () => {
-        throw new Error("unexpected read");
-      },
-      readFile: async () => {
-        throw new Error("unexpected read");
-      },
-      writeFile: async () => {
-        writes++;
-      },
-    });
+    const { tool, calls } = createRecordingTool();
     const invalidInputs = [
       { filePath: "dest.txt" },
       { filePath: "dest.txt", content: null },
@@ -47,12 +62,21 @@ describe("writeFileTool", () => {
       assert.ok(tool.validateInput?.(input) instanceof Error);
       assert.ok((await tool.impl(input)) instanceof Error);
     }
-    assert.equal(writes, 0);
-    assert.equal(
-      await tool.impl({ filePath: "dest.txt", content: "" }),
-      "Wrote to file: dest.txt",
-    );
-    assert.equal(writes, 1);
+    assert.deepEqual(calls.writes, []);
+    assert.equal(calls.resolve, 0);
+  });
+
+  it("writes to the resolved real path", async () => {
+    // given:
+    const { tool, calls } = createRecordingTool();
+
+    // when:
+    const result = await tool.impl({ filePath: "dest.txt", content: "" });
+
+    // then:
+    assert.equal(result, "Wrote to file: dest.txt");
+    assert.deepEqual(calls.writes, ["resolved:dest.txt"]);
+    assert.equal(calls.resolve, 1);
   });
 
   it("writes to a file", async () => {

@@ -4,8 +4,13 @@
 
 export const switchToSubagentToolName = "switch_to_subagent";
 
-/** @returns {Tool} */
-export function createSwitchToSubagentTool() {
+/**
+ * This tool does not read files; fileAccess is passed so every injected
+ * implementation has the same signature.
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
+ * @returns {Tool}
+ */
+export function createSwitchToSubagentTool(fileAccess) {
   /** @type {ToolImplementation} */
   let impl = async () => {
     throw new Error("Not implemented");
@@ -40,7 +45,7 @@ export function createSwitchToSubagentTool() {
     },
 
     injectImpl(fn) {
-      impl = fn;
+      impl = (input) => fn(input, fileAccess);
     },
 
     /**

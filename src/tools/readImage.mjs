@@ -4,7 +4,6 @@
  */
 
 import {
-  createFileAccess,
   createFileTargetResolver,
   FileSizeLimitError,
 } from "../fileAccess.mjs";
@@ -18,12 +17,13 @@ import { noThrow } from "../utils/noThrow.mjs";
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
-export function createReadImageTool(files = createFileAccess()) {
+export function createReadImageTool(fileAccess) {
+  const resolveFileTarget = createFileTargetResolver(fileAccess);
   return {
-    resolveFileTarget: createFileTargetResolver(files),
+    resolveFileTarget,
     def: {
       name: "read_image",
       description:
@@ -41,10 +41,9 @@ export function createReadImageTool(files = createFileAccess()) {
 
     /**
      * @param {ReadImageInput} input
-     * @param {import("../fileAccess.mjs").FileTarget} [target]
      * @returns {Promise<StructuredToolResultContent[] | Error>}
      */
-    impl: async (input, target) =>
+    impl: async (input) =>
       await noThrow(async () => {
         const { filePath } = input;
         const mimeType = imageMimeTypeFromPath(filePath);
@@ -54,8 +53,9 @@ export function createReadImageTool(files = createFileAccess()) {
           );
         }
 
-        const data = await files
-          .readFile(target?.realPath ?? filePath, MAX_IMAGE_BYTES)
+        const target = await resolveFileTarget(input);
+        const data = await fileAccess
+          .readFile(target.realPath, MAX_IMAGE_BYTES)
           .catch((error) => {
             if (error instanceof FileSizeLimitError) {
               throw new Error(
@@ -81,5 +81,3 @@ export function createReadImageTool(files = createFileAccess()) {
       }),
   };
 }
-
-export const readImageTool = createReadImageTool();

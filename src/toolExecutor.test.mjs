@@ -1,6 +1,5 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { createFileAccess, createFileTargetResolver } from "./fileAccess.mjs";
 import { createToolExecutor } from "./toolExecutor.mjs";
 
 /**
@@ -52,18 +51,18 @@ const textAt = (toolResult, partIndex) => {
   return part.text;
 };
 
-it("passes the prepared file target and original input to execution", async () => {
+it("calls the implementation with the original input and does not resolve a file target", async () => {
   // given:
-  const files = createFileAccess();
-  const resolveFileTarget = createFileTargetResolver(files);
   const call = createToolUse("read", { filePath: "README.md" });
-  const prepared = await resolveFileTarget(call.input);
+  let resolveCalls = 0;
   const tool = createTool({
     name: "read",
-    resolveFileTarget,
-    impl: async (input, target) => {
+    resolveFileTarget: async () => {
+      resolveCalls += 1;
+      throw new Error("must not resolve a target during execution");
+    },
+    impl: async (input) => {
       assert.equal(input, call.input);
-      assert.equal(target, prepared);
       return "read";
     },
   });
@@ -75,6 +74,7 @@ it("passes the prepared file target and original input to execution", async () =
   // then:
   assert.ok(result.success);
   assert.equal(textAt(result.results[0], 0), "read");
+  assert.equal(resolveCalls, 0);
 });
 
 describe("createToolExecutor#executeBatch maskSecrets", () => {

@@ -1,5 +1,5 @@
 import type {
-  FileTarget,
+  FileAccess,
   FileTargetPath,
   ResolvedToolPath,
 } from "./fileAccess.mjs";
@@ -9,7 +9,9 @@ export type Tool = {
   def: ToolDefinition;
   impl: ToolImplementation;
   /** Resolve the input path in the filesystem that this tool uses for I/O. */
-  resolveFileTarget?: (input: Record<string, unknown>) => Promise<FileTarget>;
+  resolveFileTarget?: (
+    input: Record<string, unknown>,
+  ) => Promise<FileTargetPath>;
   validateInput?: (input: Record<string, unknown>) => Error | undefined;
   maskApprovalInput?: (
     input: Record<string, unknown>,
@@ -33,7 +35,7 @@ export type Tool = {
    * only the secrets this tool owns and return any other text unchanged.
    */
   maskSecrets?: (text: string) => string;
-  injectImpl?: (impl: ToolImplementation) => void;
+  injectImpl?(impl: InjectedToolImplementation): void;
 };
 
 export type SandboxMode =
@@ -56,10 +58,19 @@ export type ToolDefinition = {
   inputSchema: Record<string, unknown>;
 };
 
-export type ToolImplementation = (
+export type ToolImplementation = (input: Record) => Promise<ToolResult>;
+
+/**
+ * An implementation injected by the agent. Tools pass the FileAccess they use
+ * for I/O as the second argument so implementations that read files resolve
+ * and read them with the same backend as execution.
+ */
+export type InjectedToolImplementation = (
   input: Record,
-  target?: FileTarget,
-) => Promise<string | StructuredToolResultContent[] | Error>;
+  fileAccess: FileAccess,
+) => Promise<ToolResult>;
+
+export type ToolResult = string | StructuredToolResultContent[] | Error;
 
 export type StructuredToolResultContent =
   | {

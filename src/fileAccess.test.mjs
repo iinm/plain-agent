@@ -112,7 +112,7 @@ it("uses one wrapper call for each prepared read and write", async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "plain-file-io-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const calls = path.join(directory, "calls.log");
-  const files = createFileAccess({
+  const fileAccess = createFileAccess({
     command: "sh",
     args: [
       "-c",
@@ -126,21 +126,24 @@ it("uses one wrapper call for each prepared read and write", async (t) => {
   const content = "first line\nsecond line\n";
 
   // when: writing a file and creating its parent.
-  await files.writeFile(filePath, content, { createParents: true });
+  await fileAccess.writeFile(filePath, content, { createParents: true });
 
   // then:
   assert.equal(await fs.readFile(calls, "utf8"), "call\n");
   assert.equal(await fs.readFile(filePath, "utf8"), content);
 
   // when: reading the file with a byte limit.
-  const bytes = await files.readFile(filePath, Buffer.byteLength(content));
+  const bytes = await fileAccess.readFile(filePath, Buffer.byteLength(content));
 
   // then:
   assert.equal(await fs.readFile(calls, "utf8"), "call\ncall\n");
   assert.equal(bytes.toString("utf8"), content);
 
   // when/then: a bounded read rejects a directory.
-  await assert.rejects(files.readFile(parent, 100), /Expected a regular file/);
+  await assert.rejects(
+    fileAccess.readFile(parent, 100),
+    /Expected a regular file/,
+  );
 });
 
 it("rejects a FIFO without waiting for a writer in read_file", {
@@ -154,6 +157,7 @@ it("rejects a FIFO without waiting for a writer in read_file", {
 
   await t.test("local", () => {
     const readFileModule = new URL("./tools/readFile.mjs", import.meta.url);
+    const fileAccessModule = new URL("./fileAccess.mjs", import.meta.url);
 
     // when/then: isolate the read so a blocked open cannot stall the test runner.
     execFileSync(
@@ -163,8 +167,9 @@ it("rejects a FIFO without waiting for a writer in read_file", {
         "--eval",
         `
 import assert from "node:assert/strict";
-import { readFileTool } from ${JSON.stringify(readFileModule.href)};
-const result = await readFileTool.impl({ filePath: process.argv[1], limit: 1 });
+import { createFileAccess } from ${JSON.stringify(fileAccessModule.href)};
+import { createReadFileTool } from ${JSON.stringify(readFileModule.href)};
+const result = await createReadFileTool(createFileAccess()).impl({ filePath: process.argv[1], limit: 1 });
 assert.ok(result instanceof Error);
 assert.match(result.message, /Expected a regular file/);
 `,
@@ -177,10 +182,13 @@ assert.match(result.message, /Expected a regular file/);
   await t.test("sandbox", async (sandboxTest) => {
     // given: a sandbox wrapper with a shortened timeout if the read blocks.
     shortenSandboxTimeout(sandboxTest, 1000);
-    const files = createFileAccess({ command: "env" });
+    const fileAccess = createFileAccess({ command: "env" });
 
     // when:
-    const result = await createReadFileTool(files).impl({ filePath, limit: 1 });
+    const result = await createReadFileTool(fileAccess).impl({
+      filePath,
+      limit: 1,
+    });
 
     // then:
     assert.ok(result instanceof Error);
@@ -190,20 +198,49 @@ assert.match(result.message, /Expected a regular file/);
 
 it("returns a read_file error when the sandbox times out before yielding a line", async (t) => {
   // given: the wrapper stays open without sending file data.
-  const files = createFileAccess({
+  const fileAccess = createFileAccess({
     command: process.execPath,
     args: ["-e", "setInterval(() => {}, 1000)", "--"],
   });
   shortenSandboxTimeout(t, 75);
 
   // when:
-  const result = await createReadFileTool(files).impl({
+  const result = await createReadFileTool(fileAccess).impl({
     filePath: "waiting.txt",
   });
 
   // then:
   assert.ok(result instanceof Error);
   assert.match(result.message, /timed out/i);
+});
+
+it("aborts a local read when the signal is already aborted", async (t) => {
+  // given: a readable file and an aborted signal.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "plain-abort-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "notes.txt");
+  await fs.writeFile(filePath, "notes");
+  const fileAccess = createFileAccess();
+
+  // when/then: the backend rejects before readFile reads any bytes.
+  await assert.rejects(
+    fileAccess.readFile(filePath, undefined, AbortSignal.abort()),
+    {
+      name: "AbortError",
+    },
+  );
+
+  // when: an authorized read is requested with an aborted signal.
+  const target = await createFileTargetResolver(fileAccess)({ filePath });
+  const authorized = await fileAccess.authorizeRead(
+    target,
+    () => true,
+    AbortSignal.abort(),
+  );
+  assert.ok(authorized);
+
+  // then:
+  await assert.rejects(authorized.read(), { name: "AbortError" });
 });
 
 /** @param {import("node:test").TestContext} t @param {number} timeout */

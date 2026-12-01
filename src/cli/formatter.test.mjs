@@ -5,6 +5,7 @@ import assert from "node:assert";
 import fs from "node:fs/promises";
 import { after, afterEach, before, describe, it } from "node:test";
 import { styleText } from "node:util";
+import { createFileAccess } from "../fileAccess.mjs";
 import { createCostTracker } from "../metrics/costTracker.mjs";
 import {
   createPatchFileTool,
@@ -761,7 +762,10 @@ describe("formatToolUse (patch_file)", () => {
     // given: the tool impl runs first, freezing a before-snapshot, and the
     // file on disk now holds the new content.
     const tmpFilePath = await writeTmp(["alpha", "bravo", "charlie"]);
-    const tool = createPatchFileTool("zzz", { canReadPreview: () => true });
+    const tool = createPatchFileTool("zzz", {
+      fileAccess: createFileAccess(),
+      canReadPreview: () => true,
+    });
     const patch = [
       `REPLACE zzz 2:${lineHash("bravo")}-2:${lineHash("bravo")}`,
       "BRAVO!",
@@ -1443,6 +1447,7 @@ describe("formatMarkdownTable", () => {
 function formatPatch(
   toolUse,
   readPreview = createPatchFileTool(undefined, {
+    fileAccess: createFileAccess(),
     canReadPreview: () => true,
   }).readPreview,
 ) {

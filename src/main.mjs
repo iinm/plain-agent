@@ -371,12 +371,12 @@ export async function main(argv = process.argv) {
   });
   sandboxedTools.push(execCommandTool);
 
-  const files = createFileAccess(
+  const fileAccess = createFileAccess(
     appConfig.sandbox,
     appConfig.tools?.execCommand?.env,
   );
   const patchFileTool = createPatchFileTool(undefined, {
-    files,
+    fileAccess,
     canReadPreview:
       cliArgs.subcommand.type === "batch"
         ? undefined
@@ -385,13 +385,13 @@ export async function main(argv = process.argv) {
   });
   const builtinTools = [
     execCommandTool,
-    createReadFileTool(files),
-    createReadImageTool(files),
-    createWriteFileTool(files),
+    createReadFileTool(fileAccess),
+    createReadImageTool(fileAccess),
+    createWriteFileTool(fileAccess),
     patchFileTool,
-    createCompactContextTool(files),
-    createSwitchToSubagentTool(),
-    createSwitchToMainAgentTool(files),
+    createCompactContextTool(fileAccess),
+    createSwitchToSubagentTool(fileAccess),
+    createSwitchToMainAgentTool(fileAccess),
   ];
 
   if (appConfig.tools?.tmux?.enabled) {

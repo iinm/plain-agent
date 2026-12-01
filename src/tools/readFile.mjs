@@ -4,7 +4,7 @@
  */
 
 import readline from "node:readline";
-import { createFileAccess, createFileTargetResolver } from "../fileAccess.mjs";
+import { createFileTargetResolver } from "../fileAccess.mjs";
 import { imageMimeTypeFromPath } from "../utils/imageMimeType.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
@@ -12,12 +12,13 @@ import { noThrow } from "../utils/noThrow.mjs";
 const OUTPUT_MAX_LENGTH = 1024 * 8;
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} [files]
+ * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
-export function createReadFileTool(files = createFileAccess()) {
+export function createReadFileTool(fileAccess) {
+  const resolveFileTarget = createFileTargetResolver(fileAccess);
   return {
-    resolveFileTarget: createFileTargetResolver(files),
+    resolveFileTarget,
     def: {
       name: "read_file",
       description:
@@ -43,10 +44,9 @@ export function createReadFileTool(files = createFileAccess()) {
 
     /**
      * @param {ReadFileInput} input
-     * @param {import("../fileAccess.mjs").FileTarget} [target]
      * @returns {Promise<string | Error>}
      */
-    impl: async (input, target) =>
+    impl: async (input) =>
       await noThrow(async () => {
         const { filePath } = input;
         const offset = input.offset ?? 1;
@@ -66,16 +66,14 @@ export function createReadFileTool(files = createFileAccess()) {
           throw new Error("limit must be a positive integer");
         }
 
-        const lines = await files.readStream(
-          target?.realPath ?? filePath,
-          (stream) => readLineRange(stream, offset, limit),
+        const target = await resolveFileTarget(input);
+        const lines = await fileAccess.readStream(target.realPath, (stream) =>
+          readLineRange(stream, offset, limit),
         );
         return formatNumberedLines(lines, offset);
       }),
   };
 }
-
-export const readFileTool = createReadFileTool();
 
 /**
  * @param {import("node:stream").Readable} stream
