@@ -628,18 +628,15 @@ EOF
         -o com.docker.network.bridge.enable_ip_masquerade=true
     fi
 
-    log "Inspect container user and group id."
-    local container_default_user_group
-    local container_default_user_id
-    local container_default_group_id
-    if test "$DRY_RUN" = "no"; then
-      container_default_user_group=$(docker run --rm "$image_ref" bash -c 'echo $(id -u):$(id -g)')
-    else
-      container_default_user_group="unknown:unknown"
+    log "Inspect container default user."
+    local container_default_user
+    if test "$DRY_RUN" = "yes"; then
+      container_default_user="unknown"
+    elif ! container_default_user=$(docker image inspect --format '{{.Config.User}}' "$image_ref"); then
+      echo "Error: Could not inspect the default user of image: $image_ref" >&4
+      return 1
     fi
-    container_default_user_id=$(cut -d: -f1 <<< "$container_default_user_group")
-    container_default_group_id=$(cut -d: -f2 <<< "$container_default_user_group")
-    log "Container default user and group id: $container_default_user_group"
+    log "Container default user: ${container_default_user:-root}"
 
     local script_hash
     script_hash=$(sha256_short 64 < "$SCRIPT_PATH")
@@ -649,12 +646,6 @@ EOF
     run docker run --mount "type=bind,source=${mountable_script_path},target=${CONTAINER_SCRIPT_PATH},readonly" \
       "${docker_run_opts[@]}" "$image_ref" \
       "$CONTAINER_SCRIPT_PATH" start_sandbox_runtime "${allow_net_destinations[@]:-}"
-
-    if test "${#volume_mount_paths[@]}" -gt 0; then
-      log "Setting up volume ownership to match host user ($host_user_id:$host_group_id)."
-      run docker exec --user 0:0 "$container_name" "$CONTAINER_SCRIPT_PATH" setup_container_volume_owner \
-        "$host_user_id" "$host_group_id" "${volume_mount_paths[@]}"
-    fi
 
     if test "$allow_net" = "yes"; then
       log "Setting up firewall."
@@ -666,15 +657,14 @@ EOF
         "$CONTAINER_SCRIPT_PATH" start_container_firewall_updater "${allow_net_destinations[@]}"
     fi
 
-    log "Setting up container user to match host user ($host_user_id:$host_group_id) for file access."
-    run docker exec --user 0:0 "$container_name" "$CONTAINER_SCRIPT_PATH" setup_container_user \
-      "$container_default_user_id" "$container_default_group_id" \
-      "$host_user_id" "$host_group_id"
+    log "Initializing container."
     local ready_status=0
-    run docker exec --user 0:0 "$container_name" \
-      "$CONTAINER_SCRIPT_PATH" record_container_activity "$keep_alive_seconds" initialize 2>&4 || ready_status=$?
+    # Bash 3.2 rejects an empty "${array[@]}" expansion under set -u.
+    run docker exec --user 0:0 "$container_name" "$CONTAINER_SCRIPT_PATH" initialize_container \
+      "$container_default_user" "$host_user_id" "$host_group_id" "$keep_alive_seconds" \
+      ${volume_mount_paths[@]+"${volume_mount_paths[@]}"} 2>&4 || ready_status=$?
     if test "$ready_status" -ne 0; then
-      echo "Error: Could not initialize sandbox idle monitoring for $container_name." >&4
+      echo "Error: Could not initialize sandbox container: $container_name" >&4
       run docker stop "$container_name" 2> /dev/null || true
       return "$ready_status"
     fi
@@ -790,6 +780,20 @@ reuse_sandbox_container() {
 start_sandbox_runtime() {
   watch_container_idle &
   start_container_dnsmasq "$@"
+}
+
+initialize_container() {
+  local container_default_user="$1"
+  local host_user_id="$2"
+  local host_group_id="$3"
+  local keep_alive_seconds="$4"
+  shift 4
+
+  if test "$#" -gt 0; then
+    setup_container_volume_owner "$host_user_id" "$host_group_id" "$@"
+  fi
+  setup_container_user "$container_default_user" "$host_user_id" "$host_group_id"
+  record_container_activity "$keep_alive_seconds" initialize
 }
 
 record_container_activity() {
@@ -1188,10 +1192,16 @@ drop_nested_allow_list_elements() {
 }
 
 setup_container_user() {
-  local container_default_user_id="$1"
-  local container_default_group_id="$2"
-  local host_user_id="$3"
-  local host_group_id="$4"
+  local container_default_user="$1"
+  local host_user_id="$2"
+  local host_group_id="$3"
+
+  local container_default_ids
+  container_default_ids=$(resolve_container_default_ids "$container_default_user") || return 1
+  local container_default_user_id
+  local container_default_group_id
+  container_default_user_id=$(cut -d: -f1 <<< "$container_default_ids")
+  container_default_group_id=$(cut -d: -f2 <<< "$container_default_ids")
 
   local user
   local group
@@ -1275,6 +1285,47 @@ setup_container_user() {
   log "User setup completed: $user ($host_user_id:$host_group_id)"
 }
 
+resolve_container_default_ids() {
+  local spec="$1"
+  local user="${spec%%:*}"
+  local group=""
+  if test "$user" != "$spec"; then
+    group="${spec#*:}"
+  fi
+
+  local user_id
+  local group_id
+  local passwd_entry
+  if test -z "$spec"; then
+    user_id=0
+    group_id=0
+  elif passwd_entry=$(getent passwd "$user"); then
+    user_id=$(cut -d: -f3 <<< "$passwd_entry")
+    group_id=$(cut -d: -f4 <<< "$passwd_entry")
+  elif [[ "$user" =~ ^[0-9]+$ ]]; then
+    user_id="$user"
+    group_id=0
+  else
+    echo "Error: No passwd entry for container default user: $user" >&2
+    return 1
+  fi
+
+  if test -n "$group"; then
+    if [[ "$group" =~ ^[0-9]+$ ]]; then
+      group_id="$group"
+    else
+      local group_entry
+      if ! group_entry=$(getent group "$group"); then
+        echo "Error: No group entry for container default group: $group" >&2
+        return 1
+      fi
+      group_id=$(cut -d: -f3 <<< "$group_entry")
+    fi
+  fi
+
+  echo "$user_id:$group_id"
+}
+
 print_preset_dockerfile() {
   echo "FROM $PLAIN_SANDBOX_PRESET_BASE_IMAGE"
   cat << 'EOF'
@@ -1347,6 +1398,7 @@ EOF
 if test "$#" -gt 0; then
   case "$1" in
     start_sandbox_runtime \
+      | initialize_container \
       | record_container_activity \
       | setup_container_volume_owner \
       | setup_container_firewall \
