@@ -6,6 +6,14 @@
 
 import { styleText } from "node:util";
 import { noThrow } from "../utils/noThrow.mjs";
+import {
+  canRetry,
+  describeError,
+  retryIntervalMs,
+  retryNetwork,
+  streamInterruptedError,
+  streamRetryAction,
+} from "../utils/retryOnError.mjs";
 import { getGoogleCloudAccessToken } from "./platform/googleCloud.mjs";
 
 /**
@@ -138,28 +146,32 @@ export function createCacheEnabledGeminiModelCaller(
               toolConfig,
             };
 
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(request),
-        signal: AbortSignal.timeout(8 * 60 * 1000),
-      });
+      const response = await retryNetwork(
+        () =>
+          fetch(url, {
+            method: "POST",
+            headers: {
+              ...headers,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(request),
+            signal: AbortSignal.timeout(8 * 60 * 1000),
+          }),
+        { label: "Gemini model" },
+      );
 
       if (
         (response.status === 429 || response.status >= 500) &&
-        retryCount < 5
+        canRetry(retryCount)
       ) {
-        const interval = Math.min(2 * 2 ** retryCount, 16);
+        const interval = retryIntervalMs(retryCount);
         console.error(
           styleText(
             "yellow",
-            `Gemini rate limit exceeded. Retrying in ${interval} seconds...`,
+            `Gemini rate limit exceeded. Retrying in ${interval / 1000} seconds...`,
           ),
         );
-        await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        await new Promise((resolve) => setTimeout(resolve, interval));
         return modelCaller(config, input, retryCount + 1);
       }
 
@@ -177,24 +189,47 @@ export function createCacheEnabledGeminiModelCaller(
 
       /** @type {GeminiGeneratedContent[]} */
       const streamContents = [];
-      /** @type {PartialMessageContent | undefined} */
       let previousPartialContent;
+      let partialContentEmitted = false;
 
-      for await (const streamContent of readGeminiStreamContents(reader)) {
-        streamContents.push(streamContent);
+      try {
+        for await (const streamContent of readGeminiStreamContents(reader)) {
+          streamContents.push(streamContent);
 
-        const partialContents =
-          convertGeminiStreamContentToAgentPartialContents(
-            streamContent,
-            previousPartialContent,
-          );
-        previousPartialContent = partialContents.at(-1);
+          const partialContents =
+            convertGeminiStreamContentToAgentPartialContents(
+              streamContent,
+              previousPartialContent,
+            );
+          previousPartialContent = partialContents.at(-1);
 
-        if (input.onPartialMessageContent && partialContents.length) {
-          for (const partialContent of partialContents) {
-            input.onPartialMessageContent(partialContent);
+          if (input.onPartialMessageContent && partialContents.length) {
+            for (const partialContent of partialContents) {
+              input.onPartialMessageContent(partialContent);
+              partialContentEmitted = true;
+            }
           }
         }
+      } catch (error) {
+        const action = streamRetryAction(error, {
+          retryCount,
+          partialContentEmitted,
+        });
+        if (action === "retry") {
+          const interval = retryIntervalMs(retryCount);
+          console.error(
+            styleText(
+              "yellow",
+              `Failed to read Gemini stream: ${describeError(error)}; Retry in ${interval / 1000} seconds...`,
+            ),
+          );
+          await new Promise((resolve) => setTimeout(resolve, interval));
+          return modelCaller(config, input, retryCount + 1);
+        }
+        if (action === "interrupted") {
+          throw streamInterruptedError("Gemini", error);
+        }
+        throw error;
       }
 
       if (input.onPartialMessageContent && previousPartialContent) {
@@ -225,15 +260,15 @@ export function createCacheEnabledGeminiModelCaller(
         message instanceof GeminiNoCandidateError ||
         message instanceof GeminiMalformedFunctionCallError
       ) {
-        if (retryCount < 5) {
-          const interval = Math.min(2 * 2 ** retryCount, 16);
+        if (canRetry(retryCount)) {
+          const interval = retryIntervalMs(retryCount);
           console.error(
             styleText(
               "yellow",
-              `${message.name}: Retrying in ${interval} seconds...`,
+              `${message.name}: Retrying in ${interval / 1000} seconds...`,
             ),
           );
-          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+          await new Promise((resolve) => setTimeout(resolve, interval));
           return modelCaller(config, input, retryCount + 1);
         }
         return new Error(

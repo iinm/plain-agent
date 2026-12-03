@@ -302,8 +302,8 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
       result.message,
       "OpenAI stream did not complete after retries",
     );
-    assert.equal(fetchCount, 6);
-    assert.deepEqual(sleeps, [2000, 4000, 8000, 16000, 16000]);
+    assert.equal(fetchCount, 5);
+    assert.deepEqual(sleeps, [2000, 4000, 8000, 16000]);
     assert.equal(
       `${result.message}\n${result.stack}`.includes(responseSecret),
       false,
@@ -373,6 +373,178 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
       `Bearer ${newAccessToken}`,
     ]);
     assert.deepEqual(sleeps, [2000, 4000]);
+  });
+});
+
+describe("callOpenAIResponsesModel network failures", () => {
+  test("retries a connection failure and then succeeds", async (t) => {
+    // given: the first request fails before the connection is established
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      if (fetchCount === 1) {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("dns"), { code: "ENOTFOUND" }),
+        });
+      }
+      return completedResponse();
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the request is retried once and the response is returned
+    assert.ok(!(result instanceof Error));
+    assert.equal(fetchCount, 2);
+    assert.deepEqual(sleeps, [2000]);
+  });
+
+  test("does not retry a TLS certificate error", async (t) => {
+    // given: the request fails because the certificate is invalid
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("certificate"), {
+          code: "CERT_HAS_EXPIRED",
+        }),
+      });
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the failure is reported without retrying
+    assert.ok(result instanceof Error);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(sleeps, []);
+  });
+
+  test("retries a stream failure before any output", async (t) => {
+    // given: the first response stream fails before emitting content
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      if (fetchCount === 1) {
+        return streamResponseThenError([], networkStreamError());
+      }
+      return completedResponse();
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the request is retried once and the response is returned
+    assert.ok(!(result instanceof Error));
+    assert.equal(fetchCount, 2);
+    assert.deepEqual(sleeps, [2000]);
+  });
+
+  test("does not retry a stream failure after partial content", async (t) => {
+    // given: the first response stream emits text and then fails
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      return streamResponseThenError(
+        [{ type: "response.output_text.delta", delta: "partial" }],
+        networkStreamError(),
+      );
+    };
+    /** @type {import("../model").PartialMessageContent[]} */
+    const partialContents = [];
+
+    // when: calling the model with a partial content callback
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      {
+        messages: [],
+        onPartialMessageContent: (partialContent) => {
+          partialContents.push(partialContent);
+        },
+      },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: it stops without retrying to avoid duplicate output
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /partial content/);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(sleeps, []);
+    assert.deepEqual(partialContents, [
+      { type: "text", position: "delta", content: "partial" },
+    ]);
   });
 });
 
@@ -451,5 +623,36 @@ function streamResponse(event) {
   return new Response(`data: ${JSON.stringify(event)}\n\n`, {
     status: 200,
     headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
+/**
+ * @param {unknown[]} events
+ * @param {Error} error
+ */
+function streamResponseThenError(events, error) {
+  const encoder = new TextEncoder();
+  let index = 0;
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        if (index < events.length) {
+          const event = events[index++];
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+          );
+          return;
+        }
+        controller.error(error);
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+/** @returns {Error} */
+function networkStreamError() {
+  return new TypeError("terminated", {
+    cause: Object.assign(new Error("socket"), { code: "UND_ERR_SOCKET" }),
   });
 }

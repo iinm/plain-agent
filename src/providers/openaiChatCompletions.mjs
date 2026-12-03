@@ -6,7 +6,14 @@
 
 import { styleText } from "node:util";
 import { noThrow } from "../utils/noThrow.mjs";
-import { retryOnError } from "../utils/retryOnError.mjs";
+import {
+  canRetry,
+  describeError,
+  retryIntervalMs,
+  retryNetwork,
+  streamInterruptedError,
+  streamRetryAction,
+} from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { getAzureAccessToken } from "./platform/azure.mjs";
 import {
@@ -28,7 +35,7 @@ export async function callOpenAIChatCompletionsModel(
   input,
   retryCount = 0,
 ) {
-  const retryInterval = Math.min(2 * 2 ** retryCount, 16);
+  const retryInterval = retryIntervalMs(retryCount);
 
   return await noThrow(async () => {
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
@@ -178,31 +185,18 @@ export async function callOpenAIChatCompletionsModel(
         ? runFetchForBedrock
         : runFetchDefault;
 
-    const response = await retryOnError(() => runFetch(), {
-      shouldRetry: (err) => err instanceof Error && err.name === "TimeoutError",
-      beforeRetry: (err, interval) => {
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to call model: ${String(err)}; Retry in ${interval} seconds...`,
-          ),
-        );
-        return Promise.resolve();
-      },
-      initialInterval: 2,
-      maxInterval: 16,
-      multiplier: 2,
-      maxAttempt: 5,
-    });
-
-    if ((response.status === 429 || response.status >= 500) && retryCount < 5) {
+    const response = await retryNetwork(runFetch, { label: "OpenAI model" });
+    if (
+      (response.status === 429 || response.status >= 500) &&
+      canRetry(retryCount)
+    ) {
       console.error(
         styleText(
           "yellow",
-          `Model rate limit exceeded. Retry in ${retryInterval} seconds...`,
+          `OpenAI rate limit exceeded. Retry in ${retryInterval / 1000} seconds...`,
         ),
       );
-      await new Promise((resolve) => setTimeout(resolve, retryInterval * 1000));
+      await new Promise((resolve) => setTimeout(resolve, retryInterval));
       return callOpenAIChatCompletionsModel(
         platformConfig,
         modelConfig,
@@ -231,37 +225,63 @@ export async function callOpenAIChatCompletionsModel(
     const dataList = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
-    for await (const data of eventStreamReader(reader)) {
-      dataList.push(data);
+    let partialContentEmitted = false;
+    try {
+      for await (const data of eventStreamReader(reader)) {
+        dataList.push(data);
 
-      const partialContents = convertOpenAIStreamDataToAgentPartialContent(
-        data,
-        previousPartialContent,
-      );
+        const partialContents = convertOpenAIStreamDataToAgentPartialContent(
+          data,
+          previousPartialContent,
+        );
 
-      if (partialContents.length) {
-        previousPartialContent = partialContents.at(-1);
-      }
+        if (partialContents.length) {
+          previousPartialContent = partialContents.at(-1);
+        }
 
-      if (input.onPartialMessageContent) {
-        for (const partialContent of partialContents) {
-          input.onPartialMessageContent(partialContent);
+        if (input.onPartialMessageContent) {
+          for (const partialContent of partialContents) {
+            input.onPartialMessageContent(partialContent);
+            partialContentEmitted = true;
+          }
         }
       }
+    } catch (error) {
+      const action = streamRetryAction(error, {
+        retryCount,
+        partialContentEmitted,
+      });
+      if (action === "retry") {
+        console.error(
+          styleText(
+            "yellow",
+            `Failed to read OpenAI stream: ${describeError(error)}; Retry in ${retryInterval / 1000} seconds...`,
+          ),
+        );
+        await new Promise((resolve) => setTimeout(resolve, retryInterval));
+        return callOpenAIChatCompletionsModel(
+          platformConfig,
+          modelConfig,
+          input,
+          retryCount + 1,
+        );
+      }
+      if (action === "interrupted") {
+        throw streamInterruptedError("OpenAI", error);
+      }
+      throw error;
     }
 
     const chatCompletion = convertOpenAIStreamDataToChatCompletion(dataList);
     if (chatCompletion instanceof Error) {
-      if (retryCount < 5) {
+      if (canRetry(retryCount)) {
         console.error(
           styleText(
             "yellow",
-            `Failed to process stream: ${chatCompletion.message}; Retry in ${retryInterval} seconds...`,
+            `Failed to process stream: ${chatCompletion.message}; Retry in ${retryInterval / 1000} seconds...`,
           ),
         );
-        await new Promise((resolve) =>
-          setTimeout(resolve, retryInterval * 1000),
-        );
+        await new Promise((resolve) => setTimeout(resolve, retryInterval));
         return callOpenAIChatCompletionsModel(
           platformConfig,
           modelConfig,

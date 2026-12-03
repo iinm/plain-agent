@@ -7,6 +7,14 @@
 
 import { styleText } from "node:util";
 import { noThrow } from "../utils/noThrow.mjs";
+import {
+  canRetry,
+  describeError,
+  retryIntervalMs,
+  retryNetwork,
+  streamInterruptedError,
+  streamRetryAction,
+} from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { getAzureAccessToken } from "./platform/azure.mjs";
 import { resolveBedrockSigningTarget } from "./platform/bedrock.mjs";
@@ -174,11 +182,20 @@ async function callOpenAIResponsesModelWithRetry(
       });
     };
 
-    let response = codexRequest
-      ? await runFetchForOpenAICodex()
-      : platformConfig.name === "bedrock-mantle"
-        ? await runFetchForBedrockMantle()
-        : await runFetchDefault();
+    const runFetch = () => {
+      if (codexRequest) {
+        return runFetchForOpenAICodex();
+      }
+      if (platformConfig.name === "bedrock-mantle") {
+        return runFetchForBedrockMantle();
+      }
+      return runFetchDefault();
+    };
+
+    let response = await retryNetwork(runFetch, {
+      label: "OpenAI model",
+      sleep,
+    });
 
     if (response.status === 401 && codexRequest && !codexAuthRetried) {
       const previousAuthorization = codexRequest.headers.Authorization;
@@ -189,19 +206,25 @@ async function callOpenAIResponsesModelWithRetry(
       if (nextRequest.headers.Authorization !== previousAuthorization) {
         codexRequest = nextRequest;
         codexAuthRetried = true;
-        response = await runFetchForOpenAICodex();
+        response = await retryNetwork(runFetchForOpenAICodex, {
+          label: "OpenAI model",
+          sleep,
+        });
       }
     }
 
-    const retryInterval = Math.min(2 * 2 ** retryCount, 16);
-    if ((response.status === 429 || response.status >= 500) && retryCount < 5) {
+    const retryInterval = retryIntervalMs(retryCount);
+    if (
+      (response.status === 429 || response.status >= 500) &&
+      canRetry(retryCount)
+    ) {
       console.error(
         styleText(
           "yellow",
-          `OpenAI rate limit exceeded. Retry in ${retryInterval} seconds...`,
+          `OpenAI rate limit exceeded. Retry in ${retryInterval / 1000} seconds...`,
         ),
       );
-      await sleep(retryInterval * 1000);
+      await sleep(retryInterval);
       return callOpenAIResponsesModelWithRetry(
         platformConfig,
         modelConfig,
@@ -233,13 +256,42 @@ async function callOpenAIResponsesModelWithRetry(
       platformConfig.name === "openai-codex"
         ? readOpenAICodexStreamData(reader)
         : readOpenAIStreamData(reader);
-    for await (const streamEvent of streamData) {
-      streamEvents.push(streamEvent);
-      const partialContent =
-        convertOpenAIStreamDataToAgentPartialContent(streamEvent);
-      if (input.onPartialMessageContent && partialContent) {
-        input.onPartialMessageContent(partialContent);
+    let partialContentEmitted = false;
+    try {
+      for await (const streamEvent of streamData) {
+        streamEvents.push(streamEvent);
+        const partialContent =
+          convertOpenAIStreamDataToAgentPartialContent(streamEvent);
+        if (input.onPartialMessageContent && partialContent) {
+          input.onPartialMessageContent(partialContent);
+          partialContentEmitted = true;
+        }
       }
+    } catch (error) {
+      const action = streamRetryAction(error, {
+        retryCount,
+        partialContentEmitted,
+      });
+      if (action === "retry") {
+        console.error(
+          styleText(
+            "yellow",
+            `Failed to read OpenAI stream: ${describeError(error)}; Retry in ${retryInterval / 1000} seconds...`,
+          ),
+        );
+        await sleep(retryInterval);
+        return callOpenAIResponsesModelWithRetry(
+          platformConfig,
+          modelConfig,
+          input,
+          options,
+          { retryCount: retryCount + 1, codexAuthRetried },
+        );
+      }
+      if (action === "interrupted") {
+        throw streamInterruptedError("OpenAI", error);
+      }
+      throw error;
     }
 
     const lastEvent = streamEvents.at(-1);
@@ -251,7 +303,12 @@ async function callOpenAIResponsesModelWithRetry(
         platformConfig.name === "openai-codex"
           ? ""
           : `: lastEvent=${lastEvent?.type ?? "none"}`;
-      if (retryCount >= 5) {
+      if (partialContentEmitted) {
+        throw new Error(
+          `OpenAI stream did not complete after partial content was emitted; not retrying to avoid duplicate output${lastEventSuffix}`,
+        );
+      }
+      if (!canRetry(retryCount)) {
         throw new Error(
           `OpenAI stream did not complete after retries${lastEventSuffix}`,
         );
@@ -259,10 +316,10 @@ async function callOpenAIResponsesModelWithRetry(
       console.error(
         styleText(
           "yellow",
-          `OpenAI stream did not complete${lastEventSuffix}. Retry in ${retryInterval} seconds...`,
+          `OpenAI stream did not complete${lastEventSuffix}. Retry in ${retryInterval / 1000} seconds...`,
         ),
       );
-      await sleep(retryInterval * 1000);
+      await sleep(retryInterval);
       return callOpenAIResponsesModelWithRetry(
         platformConfig,
         modelConfig,
