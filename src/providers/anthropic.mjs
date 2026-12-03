@@ -4,34 +4,21 @@
  * @import { ToolDefinition } from "../tool";
  */
 
-import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
-import {
-  canRetry,
-  describeError,
-  retryIntervalMs,
-  retryNetwork,
-  streamInterruptedError,
-  streamRetryAction,
-} from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { readBedrockStreamEvents } from "./platform/bedrock.mjs";
 import { getGoogleCloudAccessToken } from "./platform/googleCloud.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @param {import("../model.definition").PlatformConfig} platformConfig
  * @param {AnthropicModelConfig} modelConfig
  * @param {ModelInput} input
- * @param {number} [retryCount]
  * @returns {Promise<ModelOutput | Error>}
  */
-export async function callAnthropicModel(
-  platformConfig,
-  modelConfig,
-  input,
-  retryCount = 0,
-) {
-  return await noThrow(async () => {
+export async function callAnthropicModel(platformConfig, modelConfig, input) {
+  return await retryModelCall("Anthropic", input, async (attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent } =
+      attempt;
     const messages = convertGenericMessageToAnthropicFormat(input.messages);
     const cacheEnabledMessages = enableContextCaching(
       messages,
@@ -106,7 +93,7 @@ export async function callAnthropicModel(
     };
 
     const runFetchDefault = async () =>
-      fetch(url, {
+      send(url, {
         method: "POST",
         headers: {
           ...headers,
@@ -141,7 +128,7 @@ export async function callAnthropicModel(
         { region, service: "bedrock", credentials },
       );
 
-      return fetch(url, {
+      return send(url, {
         method: signed.method,
         headers: signed.headers,
         body: signed.body,
@@ -152,34 +139,11 @@ export async function callAnthropicModel(
     const runFetch =
       platformConfig.name === "bedrock" ? runFetchForBedrock : runFetchDefault;
 
-    const response = await retryNetwork(runFetch, {
-      label: "Anthropic model",
-    });
-
-    if (
-      (response.status === 429 || response.status >= 500) &&
-      canRetry(retryCount)
-    ) {
-      const interval = retryIntervalMs(retryCount);
-      console.error(
-        styleText(
-          "yellow",
-          `Anthropic rate limit exceeded. Retry in ${interval / 1000} seconds...`,
-        ),
-      );
-      await new Promise((resolve) => setTimeout(resolve, interval));
-      return callAnthropicModel(
-        platformConfig,
-        modelConfig,
-        input,
-        retryCount + 1,
-      );
-    }
-
+    const response = await runFetch();
     if (response.status !== 200) {
-      return new Error(
-        `Failed to call Anthropic model: status=${response.status}, body=${await response.text()}`,
-      );
+      return rejectResponse(response, "Failed to call Anthropic model", {
+        retryable: response.status === 429 || response.status >= 500,
+      });
     }
 
     if (!response.body) {
@@ -198,50 +162,21 @@ export async function callAnthropicModel(
     const events = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
-    let partialContentEmitted = false;
-    try {
-      for await (const event of eventStreamReader(reader)) {
-        events.push(event);
+    for await (const event of readStream(eventStreamReader(reader))) {
+      events.push(event);
 
-        const partialContent = convertAnthropicStreamEventToAgentPartialContent(
-          event,
-          previousPartialContent,
-        );
+      const partialContent = convertAnthropicStreamEventToAgentPartialContent(
+        event,
+        previousPartialContent,
+      );
 
-        if (partialContent) {
-          previousPartialContent = partialContent;
-        }
+      if (partialContent) {
+        previousPartialContent = partialContent;
+      }
 
-        if (input.onPartialMessageContent && partialContent) {
-          input.onPartialMessageContent(partialContent);
-          partialContentEmitted = true;
-        }
+      if (onPartialMessageContent && partialContent) {
+        onPartialMessageContent(partialContent);
       }
-    } catch (error) {
-      const action = streamRetryAction(error, {
-        retryCount,
-        partialContentEmitted,
-      });
-      if (action === "retry") {
-        const interval = retryIntervalMs(retryCount);
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to read Anthropic stream: ${describeError(error)}; Retry in ${interval / 1000} seconds...`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, interval));
-        return callAnthropicModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-      if (action === "interrupted") {
-        throw streamInterruptedError("Anthropic", error);
-      }
-      throw error;
     }
 
     /** @type {AnthropicChatCompletion} */

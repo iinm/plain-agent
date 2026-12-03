@@ -4,16 +4,6 @@
  * @import { ToolDefinition } from "../tool"
  */
 
-import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
-import {
-  canRetry,
-  describeError,
-  retryIntervalMs,
-  retryNetwork,
-  streamInterruptedError,
-  streamRetryAction,
-} from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { getAzureAccessToken } from "./platform/azure.mjs";
 import {
@@ -21,23 +11,22 @@ import {
   resolveBedrockSigningTarget,
 } from "./platform/bedrock.mjs";
 import { getGoogleCloudAccessToken } from "./platform/googleCloud.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @param {import("../model.definition").PlatformConfig} platformConfig
  * @param {OpenAIChatCompletionsModelConfig} modelConfig
  * @param {ModelInput} input
- * @param {number} retryCount
  * @returns {Promise<ModelOutput | Error>}
  */
 export async function callOpenAIChatCompletionsModel(
   platformConfig,
   modelConfig,
   input,
-  retryCount = 0,
 ) {
-  const retryInterval = retryIntervalMs(retryCount);
-
-  return await noThrow(async () => {
+  return await retryModelCall("OpenAI", input, async (attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
+      attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -133,7 +122,7 @@ export async function callOpenAIChatCompletionsModel(
     };
 
     const runFetchDefault = async () =>
-      fetch(url, {
+      send(url, {
         method: "POST",
         headers: {
           ...headers,
@@ -171,7 +160,7 @@ export async function callOpenAIChatCompletionsModel(
         { region, service, credentials },
       );
 
-      return fetch(url, {
+      return send(url, {
         method: signed.method,
         headers: signed.headers,
         body: signed.body,
@@ -185,29 +174,14 @@ export async function callOpenAIChatCompletionsModel(
         ? runFetchForBedrock
         : runFetchDefault;
 
-    const response = await retryNetwork(runFetch, { label: "OpenAI model" });
-    if (
-      (response.status === 429 || response.status >= 500) &&
-      canRetry(retryCount)
-    ) {
-      console.error(
-        styleText(
-          "yellow",
-          `OpenAI rate limit exceeded. Retry in ${retryInterval / 1000} seconds...`,
-        ),
-      );
-      await new Promise((resolve) => setTimeout(resolve, retryInterval));
-      return callOpenAIChatCompletionsModel(
-        platformConfig,
-        modelConfig,
-        input,
-        retryCount + 1,
-      );
-    }
-
+    const response = await runFetch();
     if (response.status !== 200) {
-      throw new Error(
-        `Failed to call OpenAI compatible model: status=${response.status}, body=${await response.text()}`,
+      return rejectResponse(
+        response,
+        "Failed to call OpenAI compatible model",
+        {
+          retryable: response.status === 429 || response.status >= 500,
+        },
       );
     }
 
@@ -225,72 +199,32 @@ export async function callOpenAIChatCompletionsModel(
     const dataList = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
-    let partialContentEmitted = false;
-    try {
-      for await (const data of eventStreamReader(reader)) {
-        dataList.push(data);
+    for await (const data of readStream(eventStreamReader(reader))) {
+      dataList.push(data);
 
-        const partialContents = convertOpenAIStreamDataToAgentPartialContent(
-          data,
-          previousPartialContent,
-        );
+      const partialContents = convertOpenAIStreamDataToAgentPartialContent(
+        data,
+        previousPartialContent,
+      );
 
-        if (partialContents.length) {
-          previousPartialContent = partialContents.at(-1);
-        }
+      if (partialContents.length) {
+        previousPartialContent = partialContents.at(-1);
+      }
 
-        if (input.onPartialMessageContent) {
-          for (const partialContent of partialContents) {
-            input.onPartialMessageContent(partialContent);
-            partialContentEmitted = true;
-          }
+      if (onPartialMessageContent) {
+        for (const partialContent of partialContents) {
+          onPartialMessageContent(partialContent);
         }
       }
-    } catch (error) {
-      const action = streamRetryAction(error, {
-        retryCount,
-        partialContentEmitted,
-      });
-      if (action === "retry") {
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to read OpenAI stream: ${describeError(error)}; Retry in ${retryInterval / 1000} seconds...`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, retryInterval));
-        return callOpenAIChatCompletionsModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-      if (action === "interrupted") {
-        throw streamInterruptedError("OpenAI", error);
-      }
-      throw error;
     }
 
     const chatCompletion = convertOpenAIStreamDataToChatCompletion(dataList);
     if (chatCompletion instanceof Error) {
-      if (canRetry(retryCount)) {
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to process stream: ${chatCompletion.message}; Retry in ${retryInterval / 1000} seconds...`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, retryInterval));
-        return callOpenAIChatCompletionsModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-      throw new Error(
-        `Failed to process OpenAI compatible stream after ${retryCount} retries: ${chatCompletion.message}`,
+      return retry(
+        new Error(
+          `Failed to process OpenAI compatible stream: ${chatCompletion.message}`,
+          { cause: chatCompletion },
+        ),
       );
     }
 

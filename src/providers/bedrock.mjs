@@ -5,32 +5,24 @@
  */
 
 import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
-import {
-  canRetry,
-  describeError,
-  retryIntervalMs,
-  retryNetwork,
-  streamInterruptedError,
-  streamRetryAction,
-} from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { readBedrockStreamEvents } from "./platform/bedrock.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @param {import("../model.definition").PlatformConfig} platformConfig
  * @param {BedrockConverseModelConfig} modelConfig
  * @param {ModelInput} input
- * @param {number} [retryCount]
  * @returns {Promise<ModelOutput | Error>}
  */
 export async function callBedrockConverseModel(
   platformConfig,
   modelConfig,
   input,
-  retryCount = 0,
 ) {
-  return await noThrow(async () => {
+  return await retryModelCall("Bedrock", input, async (attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent } =
+      attempt;
     const messages = convertGenericMessageToBedrockFormat(input.messages);
     const cachedMessages = modelConfig.enablePromptCaching
       ? enablePromptCaching(messages)
@@ -94,47 +86,19 @@ export async function callBedrockConverseModel(
       { region, service: "bedrock", credentials },
     );
 
-    const response = await retryNetwork(
-      () =>
-        fetch(url, {
-          method: signed.method,
-          headers: signed.headers,
-          body: signed.body,
-          signal: AbortSignal.timeout(8 * 60 * 1000),
-        }),
-      { label: "Bedrock model" },
-    );
-
+    const response = await send(url, {
+      method: signed.method,
+      headers: signed.headers,
+      body: signed.body,
+      signal: AbortSignal.timeout(8 * 60 * 1000),
+    });
     if (response.status !== 200) {
-      const errorText = await response.text();
-      console.error(
-        styleText("red", `Bedrock API error: ${response.status} ${errorText}`),
-      );
-
-      // Retry on throttling or server errors
-      if (
-        (response.status === 429 ||
+      return rejectResponse(response, "Bedrock API error", {
+        retryable:
+          response.status === 429 ||
           response.status === 502 ||
-          response.status === 503) &&
-        canRetry(retryCount)
-      ) {
-        const interval = retryIntervalMs(retryCount);
-        console.error(
-          styleText(
-            "yellow",
-            `Retrying in ${interval / 1000} seconds... (attempt ${retryCount + 1})`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, interval));
-        return callBedrockConverseModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-
-      throw new Error(`Bedrock API error: ${response.status} ${errorText}`);
+          response.status === 503,
+      });
     }
 
     if (!response.body) {
@@ -151,165 +115,134 @@ export async function callBedrockConverseModel(
     let usage;
 
     // Process stream events
-    let partialContentEmitted = false;
-    try {
-      for await (const event of readBedrockStreamEvents(reader)) {
-        const bedrockEvent = /** @type {BedrockStreamEvent} */ (event);
+    for await (const event of readStream(readBedrockStreamEvents(reader))) {
+      const bedrockEvent = /** @type {BedrockStreamEvent} */ (event);
 
-        if (input.onPartialMessageContent) {
-          const partialContents = convertBedrockStreamEventToPartialContent(
-            bedrockEvent,
-            contentBlockMap,
-          );
-          for (const partialContent of partialContents) {
-            input.onPartialMessageContent(partialContent);
-            partialContentEmitted = true;
-          }
+      if (onPartialMessageContent) {
+        const partialContents = convertBedrockStreamEventToPartialContent(
+          bedrockEvent,
+          contentBlockMap,
+        );
+        for (const partialContent of partialContents) {
+          onPartialMessageContent(partialContent);
         }
+      }
 
-        // Handle Converse API events (flat structure)
-        // Check for start event first
-        if ("contentBlockIndex" in bedrockEvent && "start" in bedrockEvent) {
-          const index = bedrockEvent.contentBlockIndex;
-          const start = bedrockEvent.start;
+      // Handle Converse API events (flat structure)
+      // Check for start event first
+      if ("contentBlockIndex" in bedrockEvent && "start" in bedrockEvent) {
+        const index = bedrockEvent.contentBlockIndex;
+        const start = bedrockEvent.start;
 
-          if (start.toolUse) {
+        if (start.toolUse) {
+          contentBlockMap[index] = {
+            toolUse: {
+              toolUseId: start.toolUse.toolUseId || "",
+              name: start.toolUse.name || "",
+              input: {},
+            },
+          };
+        }
+      }
+
+      if ("contentBlockIndex" in bedrockEvent && "delta" in bedrockEvent) {
+        const index = bedrockEvent.contentBlockIndex;
+        const delta = bedrockEvent.delta;
+
+        // Initialize content block if not exists
+        if (!contentBlockMap[index]) {
+          if (delta.text !== undefined) {
+            contentBlockMap[index] = { text: "" };
+          } else if (delta.toolUse) {
             contentBlockMap[index] = {
               toolUse: {
-                toolUseId: start.toolUse.toolUseId || "",
-                name: start.toolUse.name || "",
+                toolUseId: delta.toolUse.toolUseId || "",
+                name: delta.toolUse.name || "",
                 input: {},
+              },
+            };
+          } else if (delta.reasoningContent) {
+            contentBlockMap[index] = {
+              reasoningContent: {
+                text: undefined,
+                signature: undefined,
+                redactedContent: undefined,
               },
             };
           }
         }
 
-        if ("contentBlockIndex" in bedrockEvent && "delta" in bedrockEvent) {
-          const index = bedrockEvent.contentBlockIndex;
-          const delta = bedrockEvent.delta;
+        const block = contentBlockMap[index];
 
-          // Initialize content block if not exists
-          if (!contentBlockMap[index]) {
-            if (delta.text !== undefined) {
-              contentBlockMap[index] = { text: "" };
-            } else if (delta.toolUse) {
-              contentBlockMap[index] = {
-                toolUse: {
-                  toolUseId: delta.toolUse.toolUseId || "",
-                  name: delta.toolUse.name || "",
-                  input: {},
-                },
-              };
-            } else if (delta.reasoningContent) {
-              contentBlockMap[index] = {
-                reasoningContent: {
-                  text: undefined,
-                  signature: undefined,
-                  redactedContent: undefined,
-                },
-              };
-            }
+        // Accumulate content
+        if (block && delta.text !== undefined && "text" in block) {
+          block.text += delta.text;
+        } else if (
+          block &&
+          delta.toolUse &&
+          "toolUse" in block &&
+          block.toolUse
+        ) {
+          // Accumulate tool input as JSON string
+          if (!block._partialInput) {
+            block._partialInput = "";
           }
+          block._partialInput += delta.toolUse.input || "";
+        } else if (
+          block &&
+          delta.reasoningContent &&
+          "reasoningContent" in block &&
+          block.reasoningContent
+        ) {
+          if (delta.reasoningContent.text) {
+            block.reasoningContent.text =
+              (block.reasoningContent.text || "") + delta.reasoningContent.text;
+          }
+          if (delta.reasoningContent.signature) {
+            block.reasoningContent.signature = delta.reasoningContent.signature;
+          }
+          if (delta.reasoningContent.redactedContent) {
+            block.reasoningContent.redactedContent =
+              delta.reasoningContent.redactedContent;
+          }
+        }
+      }
 
-          const block = contentBlockMap[index];
-
-          // Accumulate content
-          if (block && delta.text !== undefined && "text" in block) {
-            block.text += delta.text;
-          } else if (
+      // Handle message stop
+      if ("stopReason" in bedrockEvent) {
+        // Finalize all content blocks
+        for (const [_index, block] of Object.entries(contentBlockMap)) {
+          // Parse accumulated tool input JSON
+          if (
             block &&
-            delta.toolUse &&
             "toolUse" in block &&
-            block.toolUse
+            block.toolUse &&
+            block._partialInput
           ) {
-            // Accumulate tool input as JSON string
-            if (!block._partialInput) {
-              block._partialInput = "";
+            try {
+              block.toolUse.input = JSON.parse(block._partialInput);
+            } catch (err) {
+              console.error(
+                styleText(
+                  "red",
+                  `Failed to parse tool input JSON for tool "${block.toolUse.name}": ${block._partialInput}`,
+                ),
+              );
+              block.toolUse.input = {
+                err: String(err),
+                raw: block._partialInput,
+              };
             }
-            block._partialInput += delta.toolUse.input || "";
-          } else if (
-            block &&
-            delta.reasoningContent &&
-            "reasoningContent" in block &&
-            block.reasoningContent
-          ) {
-            if (delta.reasoningContent.text) {
-              block.reasoningContent.text =
-                (block.reasoningContent.text || "") +
-                delta.reasoningContent.text;
-            }
-            if (delta.reasoningContent.signature) {
-              block.reasoningContent.signature =
-                delta.reasoningContent.signature;
-            }
-            if (delta.reasoningContent.redactedContent) {
-              block.reasoningContent.redactedContent =
-                delta.reasoningContent.redactedContent;
-            }
+            delete block._partialInput;
           }
+          contentBlocks.push(block);
         }
+      }
 
-        // Handle message stop
-        if ("stopReason" in bedrockEvent) {
-          // Finalize all content blocks
-          for (const [_index, block] of Object.entries(contentBlockMap)) {
-            // Parse accumulated tool input JSON
-            if (
-              block &&
-              "toolUse" in block &&
-              block.toolUse &&
-              block._partialInput
-            ) {
-              try {
-                block.toolUse.input = JSON.parse(block._partialInput);
-              } catch (err) {
-                console.error(
-                  styleText(
-                    "red",
-                    `Failed to parse tool input JSON for tool "${block.toolUse.name}": ${block._partialInput}`,
-                  ),
-                );
-                block.toolUse.input = {
-                  err: String(err),
-                  raw: block._partialInput,
-                };
-              }
-              delete block._partialInput;
-            }
-            contentBlocks.push(block);
-          }
-        }
-
-        // Handle metadata
-        if ("usage" in bedrockEvent && "metrics" in bedrockEvent) {
-          usage = bedrockEvent.usage;
-        }
+      // Handle metadata
+      if ("usage" in bedrockEvent && "metrics" in bedrockEvent) {
+        usage = bedrockEvent.usage;
       }
-    } catch (error) {
-      const action = streamRetryAction(error, {
-        retryCount,
-        partialContentEmitted,
-      });
-      if (action === "retry") {
-        const interval = retryIntervalMs(retryCount);
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to read Bedrock stream: ${describeError(error)}; Retry in ${interval / 1000} seconds...`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, interval));
-        return callBedrockConverseModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-      if (action === "interrupted") {
-        throw streamInterruptedError("Bedrock", error);
-      }
-      throw error;
     }
 
     const message =
