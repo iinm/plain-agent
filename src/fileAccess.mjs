@@ -8,12 +8,11 @@ import { constants, realpathSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { finished } from "node:stream/promises";
-import { AGENT_MEMORY_DIR } from "./env.mjs";
 import {
   GIT_CHECK_IGNORE_ARGS,
   isGitManaged,
   isGitManagedExitStatus,
-} from "./gitManaged.mjs";
+} from "./gitManagedPath.mjs";
 import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
 import { sandboxCommand } from "./sandboxCommand.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
@@ -70,21 +69,19 @@ mkdir -p -- "$1" </dev/null && exec tee -- "$2"
  * Filesystem facts for a path, collected in the filesystem used for I/O.
  * @typedef {{ workingDir: string, realPath: string, gitManaged: boolean }} ResolvedToolPath
  */
-/** @typedef {{ key: "filePath" | "memoryPath", within?: string }} FileTargetSpec */
-/** @typedef {ResolvedToolPath & { inputPath: string }} FileTargetPath */
-
-/** @type {FileTargetSpec} */
-export const FILE_TARGET = { key: "filePath" };
-/** @type {FileTargetSpec} */
-export const MEMORY_TARGET = { key: "memoryPath", within: AGENT_MEMORY_DIR };
+/**
+ * A resolved target plus the path as given by the caller. authorizeRead needs
+ * it for policy checks, and tools attach it so this layer stays unaware of
+ * tool input keys.
+ * @typedef {ResolvedToolPath & { inputPath: string }} FileTargetPath
+ */
 
 /** @typedef {(filePath: string, target?: ResolvedToolPath) => boolean} FileReadPolicy */
 
 /**
- * Reads accept regular files only. The same input object shares one
- * resolution across approval, preview and execution.
+ * Reads accept regular files only.
  * @typedef {Object} FileAccess
- * @property {(input: Record<string, unknown>, spec: FileTargetSpec) => Promise<FileTargetPath>} resolveToolTarget
+ * @property {(inputPath: string) => Promise<ResolvedToolPath>} resolvePath
  * @property {(target: FileTargetPath, canRead: FileReadPolicy, signal?: AbortSignal) => Promise<AuthorizedRead | undefined>} authorizeRead
  * @property {<T>(filePath: string, useStream: (stream: Readable) => Promise<T>, maxBytes?: number, signal?: AbortSignal) => Promise<T>} readStream
  * @property {(filePath: string, maxBytes?: number, signal?: AbortSignal) => Promise<Buffer>} readFile
@@ -109,25 +106,6 @@ export class FileSizeLimitError extends Error {
 }
 
 /**
- * @param {FileAccess} fileAccess
- * @param {FileTargetSpec} [spec]
- * @returns {(input: Record<string, unknown>) => Promise<FileTargetPath>}
- */
-export function createFileTargetResolver(fileAccess, spec = FILE_TARGET) {
-  return (input) => fileAccess.resolveToolTarget(input, spec);
-}
-
-/**
- * Read a tool's memory target through the filesystem used for its I/O.
- * @param {Record<string, unknown>} input
- * @param {FileAccess} fileAccess
- */
-export async function readMemoryFile(input, fileAccess) {
-  const target = await fileAccess.resolveToolTarget(input, MEMORY_TARGET);
-  return (await fileAccess.readFile(target.realPath)).toString("utf8");
-}
-
-/**
  * Select the filesystem for all built-in operations. A configured sandbox
  * always handles the I/O, independently of rules for model-chosen commands.
  *
@@ -149,23 +127,12 @@ export function createFileAccess(sandbox, env) {
       signal,
     );
 
-  /** @type {WeakMap<FileTargetSpec, WeakMap<Record<string, unknown>, Promise<FileTargetPath>>>} */
-  const targetsBySpec = new WeakMap();
-
   /**
-   * @param {Record<string, unknown>} input
-   * @param {FileTargetSpec} spec
+   * Resolve a path in the filesystem used for I/O.
+   * @param {string} inputPath
+   * @returns {Promise<ResolvedToolPath>}
    */
-  async function resolveToolTarget(input, spec) {
-    let toolTargets = targetsBySpec.get(spec);
-    if (!toolTargets) {
-      toolTargets = new WeakMap();
-      targetsBySpec.set(spec, toolTargets);
-    }
-    const planned = toolTargets.get(input);
-    if (planned) return planned;
-
-    const inputPath = input[spec.key];
+  async function resolvePath(inputPath) {
     if (
       typeof inputPath !== "string" ||
       !inputPath ||
@@ -173,36 +140,13 @@ export function createFileAccess(sandbox, env) {
     ) {
       throw new Error("Expected a non-empty file path without null bytes");
     }
-
-    const target = (async () => {
-      const resolved = sandboxBackend
-        ? await sandboxBackend.inspectPath(inputPath)
-        : resolveLocalPath(inputPath);
-      if (spec.within) {
-        const directory = path.resolve(resolved.workingDir, spec.within);
-        if (
-          !isWithin(directory, path.resolve(resolved.workingDir, inputPath)) ||
-          !isWithin(directory, resolved.realPath)
-        ) {
-          throw new Error(
-            `Access denied: memoryPath must be within ${spec.within}`,
-          );
-        }
-      }
-      return {
-        ...resolved,
-        inputPath,
-      };
-    })();
-
-    // An input object belongs to one tool call. Approval, preview and execution
-    // share its filesystem resolution without changing the model's arguments.
-    toolTargets.set(input, target);
-    return target;
+    return sandboxBackend
+      ? await sandboxBackend.inspectPath(inputPath)
+      : resolveLocalPath(inputPath);
   }
 
   return {
-    resolveToolTarget,
+    resolvePath,
     async authorizeRead(target, canRead, signal) {
       if (!canRead(target.inputPath, target)) return undefined;
       if (!sandboxBackend) return authorizeLocalRead(target.realPath, signal);
@@ -233,17 +177,6 @@ function resolveLocalPath(inputPath) {
       : existing;
   if (!realPath) throw new Error("Could not resolve the file path");
   return { workingDir, realPath, gitManaged: isGitManaged(realPath) };
-}
-
-/** @param {string} directory @param {string} filePath */
-function isWithin(directory, filePath) {
-  const relative = path.relative(directory, filePath);
-  return (
-    relative !== "" &&
-    !path.isAbsolute(relative) &&
-    relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`)
-  );
 }
 
 /** @param {string} resolvedPath @param {AbortSignal} [signal] @returns {AuthorizedRead | undefined} */

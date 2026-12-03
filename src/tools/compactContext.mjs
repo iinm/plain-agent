@@ -3,12 +3,8 @@
  * @import { CompactContextInput } from './compactContext'
  */
 
-import {
-  createFileTargetResolver,
-  MEMORY_TARGET,
-  readMemoryFile,
-} from "../fileAccess.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
+import { createMemoryTargetResolver, readMemoryFile } from "./memoryFile.mjs";
 
 export const compactContextToolName = "compact_context";
 
@@ -24,7 +20,7 @@ export function createCompactContextTool(fileAccess) {
 
   /** @type {Tool} */
   const tool = {
-    resolveFileTarget: createFileTargetResolver(fileAccess, MEMORY_TARGET),
+    resolveFileTarget: createMemoryTargetResolver(fileAccess),
     def: {
       name: compactContextToolName,
       description:

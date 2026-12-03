@@ -5,8 +5,8 @@
  */
 
 import { AGENT_PROJECT_METADATA_DIR } from "./env.mjs";
-import { readMemoryFile } from "./fileAccess.mjs";
 import { CLAUDE_CODE_COMPATIBILITY_NOTES } from "./prompt.mjs";
+import { readMemoryFile } from "./tools/memoryFile.mjs";
 import { switchToMainAgentToolName } from "./tools/switchToMainAgent.mjs";
 
 /** @typedef {ReturnType<typeof createSubagentManager>} SubagentManager */

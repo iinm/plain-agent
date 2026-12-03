@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
-import { createFileAccess, createFileTargetResolver } from "./fileAccess.mjs";
+import { createFileAccess } from "./fileAccess.mjs";
 import { createReadFileTool } from "./tools/readFile.mjs";
 
 it("resolves real paths consistently in local and sandbox file access", async (t) => {
@@ -22,10 +22,8 @@ it("resolves real paths consistently in local and sandbox file access", async (t
   await fs.symlink("docs", path.join(directory, "directory-link"));
   await fs.symlink("missing", path.join(directory, "dangling-link"));
 
-  const resolveLocal = createFileTargetResolver(createFileAccess());
-  const resolveSandbox = createFileTargetResolver(
-    createFileAccess({ command: "env" }),
-  );
+  const localAccess = createFileAccess();
+  const sandboxAccess = createFileAccess({ command: "env" });
   const cases = [
     ["docs/notes.txt", existingPath],
     ["docs/new/notes.txt", path.join(docs, "new", "notes.txt")],
@@ -38,8 +36,8 @@ it("resolves real paths consistently in local and sandbox file access", async (t
       // when:
       const filePath = path.join(directory, name);
       const [local, sandbox] = await Promise.all([
-        resolveLocal({ filePath }),
-        resolveSandbox({ filePath }),
+        localAccess.resolvePath(filePath),
+        sandboxAccess.resolvePath(filePath),
       ]);
 
       // then:
@@ -56,8 +54,8 @@ it("resolves real paths consistently in local and sandbox file access", async (t
   ]) {
     const filePath = path.join(directory, name);
     await Promise.all([
-      assert.rejects(resolveLocal({ filePath })),
-      assert.rejects(resolveSandbox({ filePath })),
+      assert.rejects(localAccess.resolvePath(filePath)),
+      assert.rejects(sandboxAccess.resolvePath(filePath)),
     ]);
   }
 });
@@ -79,10 +77,8 @@ it("applies the same Git ignore rules in local and sandbox file access", async (
     stdio: "ignore",
   });
 
-  const resolveLocal = createFileTargetResolver(createFileAccess());
-  const resolveSandbox = createFileTargetResolver(
-    createFileAccess({ command: "env" }),
-  );
+  const localAccess = createFileAccess();
+  const sandboxAccess = createFileAccess({ command: "env" });
   /** @type {[string, boolean][]} */
   const cases = [
     [existingPath, true],
@@ -96,8 +92,8 @@ it("applies the same Git ignore rules in local and sandbox file access", async (
     cases.map(async ([filePath, expected]) => {
       // when: both backends inspect the same path.
       const [local, sandbox] = await Promise.all([
-        resolveLocal({ filePath }),
-        resolveSandbox({ filePath }),
+        localAccess.resolvePath(filePath),
+        sandboxAccess.resolvePath(filePath),
       ]);
 
       // then:
@@ -231,7 +227,10 @@ it("aborts a local read when the signal is already aborted", async (t) => {
   );
 
   // when: an authorized read is requested with an aborted signal.
-  const target = await createFileTargetResolver(fileAccess)({ filePath });
+  const target = {
+    ...(await fileAccess.resolvePath(filePath)),
+    inputPath: filePath,
+  };
   const authorized = await fileAccess.authorizeRead(
     target,
     () => true,

@@ -3,10 +3,10 @@
  * @import { PatchBlock, PatchFileInput, PatchOriginalLines } from './patchFile'
  */
 
-import { createFileTargetResolver } from "../fileAccess.mjs";
 import { diffLines } from "../utils/diffLines.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
+import { createFileTargetResolver } from "./fileTarget.mjs";
 
 const MAX_PATCH_PREVIEW_BYTES = 64 * 1024;
 const MAX_PATCH_PREVIEW_SNAPSHOTS = 32;
@@ -30,7 +30,10 @@ export function createPatchFileTool(nonce, { fileAccess, canReadPreview }) {
   // Keep settled entries to prevent later previews from reading the patched file.
   /** @type {WeakMap<PatchFileInput, Promise<void>>} */
   const previewCaptureDone = new WeakMap();
-  const resolveFileTarget = createFileTargetResolver(fileAccess);
+  const resolveFileTarget = createFileTargetResolver(
+    fileAccess,
+    (input) => input.filePath,
+  );
 
   return {
     resolveFileTarget,
