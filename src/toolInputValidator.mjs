@@ -10,7 +10,7 @@ import {
   AGENT_TMP_DIR,
   CLAUDE_CODE_PLUGIN_DIR,
 } from "./env.mjs";
-import { isGitManaged } from "./gitManaged.mjs";
+import { isGitManaged } from "./gitManagedPath.mjs";
 import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
 
 const BUILTIN_ALLOWED_PATHS = [

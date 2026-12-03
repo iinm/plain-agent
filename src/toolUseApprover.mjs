@@ -1,6 +1,6 @@
 /**
  * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
- * @import { FileTargetPath, ResolvedToolPath } from "./fileAccess.mjs"
+ * @import { FileTargetPath } from "./fileAccess.mjs"
  * @import { MessageContentToolUse } from './model'
  */
 
@@ -66,14 +66,15 @@ export function createToolUseApprover({
   }
 
   /**
-   * @param {string} filePath
-   * @param {ResolvedToolPath} [target]
+   * Check whether a tool use would be auto-approved without consuming an
+   * approval, using sandbox facts when supplied.
+   * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
+   * @param {FileTargetPath} [target]
+   * @returns {boolean}
    */
-  function canAutoApproveFileRead(filePath, target) {
-    const toolUse = { toolName: "read_file", input: { filePath } };
+  function canAutoApproveToolUse(toolUse, target) {
     const decision =
-      decideApprovalRule(toolUse) ??
-      decideAllow(toolUse, false, target && { ...target, inputPath: filePath });
+      decideApprovalRule(toolUse) ?? decideAllow(toolUse, false, target);
     return decision.action === "allow";
   }
 
@@ -181,7 +182,7 @@ export function createToolUseApprover({
   }
   return {
     isAllowedToolUse,
-    canAutoApproveFileRead,
+    canAutoApproveToolUse,
     resetApprovalCount,
   };
 }

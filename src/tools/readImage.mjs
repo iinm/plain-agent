@@ -3,16 +3,14 @@
  * @import { ReadImageInput } from './readImage'
  */
 
-import {
-  createFileTargetResolver,
-  FileSizeLimitError,
-} from "../fileAccess.mjs";
+import { FileSizeLimitError } from "../fileAccess.mjs";
 import { formatBytes } from "../utils/formatBytes.mjs";
 import {
   imageMimeTypeFromPath,
   imageMimeTypeMismatchError,
 } from "../utils/imageMimeType.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
+import { createFileTargetResolver } from "./fileTarget.mjs";
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
@@ -21,7 +19,10 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
  * @returns {Tool}
  */
 export function createReadImageTool(fileAccess) {
-  const resolveFileTarget = createFileTargetResolver(fileAccess);
+  const resolveFileTarget = createFileTargetResolver(
+    fileAccess,
+    (input) => input.filePath,
+  );
   return {
     resolveFileTarget,
     def: {

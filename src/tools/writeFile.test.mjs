@@ -17,13 +17,12 @@ describe("writeFileTool", () => {
     const calls = { resolve: 0, writes: [] };
     const tool = createWriteFileTool({
       authorizeRead: async () => undefined,
-      resolveToolTarget: async (input) => {
+      resolvePath: async (inputPath) => {
         calls.resolve += 1;
         return {
           workingDir: "",
-          realPath: `resolved:${String(input.filePath)}`,
+          realPath: `resolved:${inputPath}`,
           gitManaged: false,
-          inputPath: String(input.filePath),
         };
       },
       readStream: async () => {

@@ -34,7 +34,7 @@ import { listSessions, loadSession } from "./sessionStore.mjs";
 import { createCompactContextTool } from "./tools/compactContext.mjs";
 import { createExecCommandTool } from "./tools/execCommand.mjs";
 import { createPatchFileTool } from "./tools/patchFile.mjs";
-import { createReadFileTool } from "./tools/readFile.mjs";
+import { createReadFileTool, readFileToolName } from "./tools/readFile.mjs";
 import { createReadImageTool } from "./tools/readImage.mjs";
 import { createSwitchToMainAgentTool } from "./tools/switchToMainAgent.mjs";
 import { createSwitchToSubagentTool } from "./tools/switchToSubagent.mjs";
@@ -381,7 +381,10 @@ export async function main(argv = process.argv) {
       cliArgs.subcommand.type === "batch"
         ? undefined
         : (filePath, target) =>
-            toolUseApprover.canAutoApproveFileRead(filePath, target),
+            toolUseApprover.canAutoApproveToolUse(
+              { toolName: readFileToolName, input: { filePath } },
+              target && { ...target, inputPath: filePath },
+            ),
   });
   const builtinTools = [
     execCommandTool,

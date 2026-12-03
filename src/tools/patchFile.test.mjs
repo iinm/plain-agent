@@ -984,9 +984,9 @@ describe("patch preview snapshots", () => {
     const tool = createPatchFileTool("012", {
       fileAccess: {
         ...fileAccess,
-        async resolveToolTarget(input, spec) {
+        async resolvePath(inputPath) {
           await finishResolution.promise;
-          return fileAccess.resolveToolTarget(input, spec);
+          return fileAccess.resolvePath(inputPath);
         },
       },
       canReadPreview: () => true,

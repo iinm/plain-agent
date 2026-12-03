@@ -2,7 +2,7 @@
  * @import { Tool, ToolImplementation } from '../tool'
  */
 
-import { createFileTargetResolver, MEMORY_TARGET } from "../fileAccess.mjs";
+import { createMemoryTargetResolver } from "./memoryFile.mjs";
 
 export const switchToMainAgentToolName = "switch_to_main_agent";
 
@@ -18,7 +18,7 @@ export function createSwitchToMainAgentTool(fileAccess) {
 
   /** @type {Tool} */
   const tool = {
-    resolveFileTarget: createFileTargetResolver(fileAccess, MEMORY_TARGET),
+    resolveFileTarget: createMemoryTargetResolver(fileAccess),
     def: {
       name: switchToMainAgentToolName,
       description: "Switch back to the main agent role and report the result.",

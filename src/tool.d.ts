@@ -1,8 +1,4 @@
-import type {
-  FileAccess,
-  FileTargetPath,
-  ResolvedToolPath,
-} from "./fileAccess.mjs";
+import type { FileAccess, FileTargetPath } from "./fileAccess.mjs";
 import type { MessageContentToolUse } from "./model";
 
 export type Tool = {
@@ -140,10 +136,10 @@ export type ToolUseApprover = {
   isAllowedToolUse: (
     toolUse: MessageContentToolUse,
   ) => Promise<ToolUseCheckResult>;
-  /** Check a preview read without consuming an approval, using sandbox facts when supplied. */
-  canAutoApproveFileRead: (
-    filePath: string,
-    target?: ResolvedToolPath,
+  /** Check whether a tool use would be auto-approved without consuming an approval, using sandbox facts when supplied. */
+  canAutoApproveToolUse: (
+    toolUse: Pick<MessageContentToolUse, "toolName" | "input">,
+    target?: FileTargetPath,
   ) => boolean;
   resetApprovalCount: () => void;
 };

@@ -27,7 +27,7 @@ describe("createToolUseApprover", () => {
     };
 
     // when/then:
-    assert.equal(toolApprover.canAutoApproveFileRead("test.txt"), true);
+    assert.equal(toolApprover.canAutoApproveToolUse(allowedToolUse), true);
     assert.deepStrictEqual(
       await toolApprover.isAllowedToolUse(allowedToolUse),
       { action: "allow" },
@@ -47,7 +47,7 @@ describe("createToolUseApprover", () => {
       "should not approve on third use (exceeds maxApprovals)",
     );
 
-    assert.equal(toolApprover.canAutoApproveFileRead("test.txt"), false);
+    assert.equal(toolApprover.canAutoApproveToolUse(allowedToolUse), false);
 
     // when/then:
     toolApprover.resetApprovalCount();

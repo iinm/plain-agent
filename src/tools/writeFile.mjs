@@ -3,15 +3,18 @@
  * @import { WriteFileInput } from './writeFile'
  */
 
-import { createFileTargetResolver } from "../fileAccess.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
+import { createFileTargetResolver } from "./fileTarget.mjs";
 
 /**
  * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
 export function createWriteFileTool(fileAccess) {
-  const resolveFileTarget = createFileTargetResolver(fileAccess);
+  const resolveFileTarget = createFileTargetResolver(
+    fileAccess,
+    (input) => input.filePath,
+  );
   return {
     resolveFileTarget,
     def: {

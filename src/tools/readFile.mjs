@@ -4,23 +4,28 @@
  */
 
 import readline from "node:readline";
-import { createFileTargetResolver } from "../fileAccess.mjs";
 import { imageMimeTypeFromPath } from "../utils/imageMimeType.mjs";
 import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
+import { createFileTargetResolver } from "./fileTarget.mjs";
 
 const OUTPUT_MAX_LENGTH = 1024 * 8;
+
+export const readFileToolName = "read_file";
 
 /**
  * @param {import("../fileAccess.mjs").FileAccess} fileAccess
  * @returns {Tool}
  */
 export function createReadFileTool(fileAccess) {
-  const resolveFileTarget = createFileTargetResolver(fileAccess);
+  const resolveFileTarget = createFileTargetResolver(
+    fileAccess,
+    (input) => input.filePath,
+  );
   return {
     resolveFileTarget,
     def: {
-      name: "read_file",
+      name: readFileToolName,
       description:
         "Read a file with line numbers (1-indexed). Each line is prefixed with its number and a short content hash: `{no}:{hash}|{content}` (e.g. `1:a3|function hello() {`).",
       inputSchema: {
