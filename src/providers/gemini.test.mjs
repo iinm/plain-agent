@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCacheEnabledGeminiModelCaller } from "./gemini.mjs";
+import { skipRetryDelays } from "./modelCall.test.fixtures.mjs";
 
 test("does not replay partial output after a malformed Gemini function call", async (t) => {
   // given: a text fragment followed by a retryable generation error
@@ -77,7 +78,7 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
   });
   t.mock.method(globalThis, "fetch", fetchMock);
   const diagnostic = t.mock.method(console, "error", () => {});
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  skipRetryDelays(t);
   const config = { model: "test-model", explicitCaching: false };
   const callModel = createCacheEnabledGeminiModelCaller(
     {
@@ -90,10 +91,7 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
   );
 
   // when: retrying the malformed generation without a partial output callback
-  const pending = callModel(config, { messages: [] });
-  await new Promise((resolve) => setImmediate(resolve));
-  t.mock.timers.tick(2000);
-  const result = await pending;
+  const result = await callModel(config, { messages: [] });
 
   // then: the call succeeds and the diagnostic contains only the error name
   assert.ok(!(result instanceof Error));

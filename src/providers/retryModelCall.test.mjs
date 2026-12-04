@@ -74,7 +74,7 @@ describe("retryModelCall", () => {
     });
   }
 
-  test("does not classify a credential error as a generation network failure", async (t) => {
+  test("does not retry a failure outside a generation network operation", async (t) => {
     // given: a failure in work done before the generation send
     const failure = fetchFailed("ETIMEDOUT");
     const sleep = t.mock.fn(async () => {});

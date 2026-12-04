@@ -6,6 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
 import {
+  modelStreamResponse,
+  networkStreamError,
+  sseChunks,
+} from "./modelCall.test.fixtures.mjs";
+import {
   callOpenAIResponsesModel,
   readOpenAIStreamData,
 } from "./openaiResponses.mjs";
@@ -316,11 +321,12 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
   });
 
   test("does not re-enable Codex authentication retry after other retries", async (t) => {
-    // given: token rotation followed by rate limiting and an incomplete stream
+    // given: two token rotations with rate limiting and an incomplete stream in between
     const directory = await createTempDirectory(t);
     const credentialPath = path.join(directory, "credential.json");
     const oldAccessToken = createAccessToken("old");
     const newAccessToken = createAccessToken("new");
+    const thirdAccessToken = createAccessToken("third");
     await writeCredential(credentialPath, oldAccessToken);
     /** @type {string[]} */
     const authorizations = [];
@@ -345,7 +351,11 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
           response: {},
         });
       }
-      return new Response(null, { status: 401 });
+      if (authorizations.length === 4) {
+        await writeCredential(credentialPath, thirdAccessToken);
+        return new Response(null, { status: 401 });
+      }
+      assert.fail("unexpected extra model request");
     };
 
     // when: a second 401 arrives after the authentication retry was consumed
@@ -421,7 +431,7 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
 });
 
 describe("callOpenAIResponsesModel network failures", () => {
-  test("shares the attempt limit and backoff across network, HTTP, and stream failures", async (t) => {
+  test("shares the attempt limit and backoff across transport and application failures", async (t) => {
     // given: five failures that occur at different points in the call
     t.mock.method(console, "error", () => {});
     const lastError = networkStreamError();
@@ -431,13 +441,12 @@ describe("callOpenAIResponsesModel network failures", () => {
         throw networkStreamError();
       },
       () => new Response(new ReadableStream({ cancel }), { status: 503 }),
-      () => streamResponseThenError([], networkStreamError()),
-      () => new Response(null, { status: 429 }),
+      () => modelStreamResponse([], networkStreamError()),
+      () => streamResponse({ type: "response.in_progress" }),
       () => {
         throw lastError;
       },
     ];
-    /** @type {typeof fetch} */
     const fetchImpl = t.mock.fn(async () => {
       const respond = responses.shift();
       assert.ok(respond, "unexpected extra model request");
@@ -445,7 +454,7 @@ describe("callOpenAIResponsesModel network failures", () => {
     });
     const sleep = t.mock.fn(async (_milliseconds) => {});
 
-    // when: the provider encounters all three classes of retryable failures
+    // when: the provider encounters transport failures and an incomplete stream
     const result = await callOpenAIResponsesModel(
       {
         name: "openai",
@@ -460,7 +469,7 @@ describe("callOpenAIResponsesModel network failures", () => {
 
     // then: exactly five requests use one backoff sequence
     assert.equal(result, lastError);
-    assert.equal(responses.length, 0);
+    assert.equal(fetchImpl.mock.callCount(), 5);
     assert.equal(cancel.mock.callCount(), 1);
     assert.deepEqual(
       sleep.mock.calls.map((call) => call.arguments),
@@ -599,7 +608,7 @@ describe("callOpenAIResponsesModel network failures", () => {
     const fetchImpl = async () => {
       fetchCount++;
       if (fetchCount === 1) {
-        return streamResponseThenError([], networkStreamError());
+        return modelStreamResponse([], networkStreamError());
       }
       return completedResponse();
     };
@@ -640,8 +649,8 @@ describe("callOpenAIResponsesModel network failures", () => {
     /** @type {typeof fetch} */
     const fetchImpl = async () => {
       fetchCount++;
-      return streamResponseThenError(
-        [{ type: "response.output_text.delta", delta: "partial" }],
+      return modelStreamResponse(
+        sseChunks([{ type: "response.output_text.delta", delta: "partial" }]),
         cause,
       );
     };
@@ -825,39 +834,5 @@ function completedResponse() {
 
 /** @param {unknown} event */
 function streamResponse(event) {
-  return new Response(`data: ${JSON.stringify(event)}\n\n`, {
-    status: 200,
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
-/**
- * @param {unknown[]} events
- * @param {Error} error
- */
-function streamResponseThenError(events, error) {
-  const encoder = new TextEncoder();
-  let index = 0;
-  return new Response(
-    new ReadableStream({
-      pull(controller) {
-        if (index < events.length) {
-          const event = events[index++];
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
-          );
-          return;
-        }
-        controller.error(error);
-      },
-    }),
-    { status: 200, headers: { "Content-Type": "text/event-stream" } },
-  );
-}
-
-/** @returns {Error} */
-function networkStreamError() {
-  return new TypeError("terminated", {
-    cause: Object.assign(new Error("socket"), { code: "UND_ERR_SOCKET" }),
-  });
+  return modelStreamResponse(sseChunks([event]));
 }

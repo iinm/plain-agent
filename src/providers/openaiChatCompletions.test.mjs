@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
+import {
+  chatCompletionChunks,
+  modelStreamResponse,
+  skipRetryDelays,
+} from "./modelCall.test.fixtures.mjs";
 import { callOpenAIChatCompletionsModel } from "./openaiChatCompletions.mjs";
 
 describe("callOpenAIChatCompletionsModel network failures", () => {
   test("retries a connection failure before the request succeeds", async (t) => {
     // given: the first request fails before the connection is established
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const delays = skipRetryDelays(t);
     t.mock.method(console, "error", () => {});
     let fetchCount = 0;
     t.mock.method(globalThis, "fetch", async () => {
@@ -15,11 +20,11 @@ describe("callOpenAIChatCompletionsModel network failures", () => {
           cause: Object.assign(new Error("dns"), { code: "ENOTFOUND" }),
         });
       }
-      return new Response("bad request", { status: 400 });
+      return modelStreamResponse(chatCompletionChunks("recovered"));
     });
 
     // when: calling the model
-    const promise = callOpenAIChatCompletionsModel(
+    const result = await callOpenAIChatCompletionsModel(
       {
         name: "openai-compatible",
         variant: "default",
@@ -29,13 +34,14 @@ describe("callOpenAIChatCompletionsModel network failures", () => {
       { model: "test-model" },
       { messages: [] },
     );
-    await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(2000);
-    const result = await promise;
 
-    // then: the request is retried once
-    assert.ok(result instanceof Error);
+    // then: the second response is returned as the model output
+    assert.ok(!(result instanceof Error));
+    assert.deepEqual(result.message.content, [
+      { type: "text", text: "recovered" },
+    ]);
     assert.equal(fetchCount, 2);
+    assert.deepEqual(delays, [2000]);
   });
 
   test("does not retry a TLS certificate error", async (t) => {
