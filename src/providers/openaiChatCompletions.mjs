@@ -4,9 +4,6 @@
  * @import { ToolDefinition } from "../tool"
  */
 
-import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
-import { retryOnError } from "../utils/retryOnError.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { getAzureAccessToken } from "./platform/azure.mjs";
 import {
@@ -14,23 +11,22 @@ import {
   resolveBedrockSigningTarget,
 } from "./platform/bedrock.mjs";
 import { getGoogleCloudAccessToken } from "./platform/googleCloud.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @param {import("../model.definition").PlatformConfig} platformConfig
  * @param {OpenAIChatCompletionsModelConfig} modelConfig
  * @param {ModelInput} input
- * @param {number} retryCount
  * @returns {Promise<ModelOutput | Error>}
  */
 export async function callOpenAIChatCompletionsModel(
   platformConfig,
   modelConfig,
   input,
-  retryCount = 0,
 ) {
-  const retryInterval = Math.min(2 * 2 ** retryCount, 16);
-
-  return await noThrow(async () => {
+  return await retryModelCall("OpenAI", input, async (attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
+      attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -126,7 +122,7 @@ export async function callOpenAIChatCompletionsModel(
     };
 
     const runFetchDefault = async () =>
-      fetch(url, {
+      send(url, {
         method: "POST",
         headers: {
           ...headers,
@@ -164,7 +160,7 @@ export async function callOpenAIChatCompletionsModel(
         { region, service, credentials },
       );
 
-      return fetch(url, {
+      return send(url, {
         method: signed.method,
         headers: signed.headers,
         body: signed.body,
@@ -178,42 +174,14 @@ export async function callOpenAIChatCompletionsModel(
         ? runFetchForBedrock
         : runFetchDefault;
 
-    const response = await retryOnError(() => runFetch(), {
-      shouldRetry: (err) => err instanceof Error && err.name === "TimeoutError",
-      beforeRetry: (err, interval) => {
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to call model: ${String(err)}; Retry in ${interval} seconds...`,
-          ),
-        );
-        return Promise.resolve();
-      },
-      initialInterval: 2,
-      maxInterval: 16,
-      multiplier: 2,
-      maxAttempt: 5,
-    });
-
-    if ((response.status === 429 || response.status >= 500) && retryCount < 5) {
-      console.error(
-        styleText(
-          "yellow",
-          `Model rate limit exceeded. Retry in ${retryInterval} seconds...`,
-        ),
-      );
-      await new Promise((resolve) => setTimeout(resolve, retryInterval * 1000));
-      return callOpenAIChatCompletionsModel(
-        platformConfig,
-        modelConfig,
-        input,
-        retryCount + 1,
-      );
-    }
-
+    const response = await runFetch();
     if (response.status !== 200) {
-      throw new Error(
-        `Failed to call OpenAI compatible model: status=${response.status}, body=${await response.text()}`,
+      return rejectResponse(
+        response,
+        "Failed to call OpenAI compatible model",
+        {
+          retryable: response.status === 429 || response.status >= 500,
+        },
       );
     }
 
@@ -231,7 +199,7 @@ export async function callOpenAIChatCompletionsModel(
     const dataList = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
-    for await (const data of eventStreamReader(reader)) {
+    for await (const data of readStream(eventStreamReader(reader))) {
       dataList.push(data);
 
       const partialContents = convertOpenAIStreamDataToAgentPartialContent(
@@ -243,34 +211,20 @@ export async function callOpenAIChatCompletionsModel(
         previousPartialContent = partialContents.at(-1);
       }
 
-      if (input.onPartialMessageContent) {
+      if (onPartialMessageContent) {
         for (const partialContent of partialContents) {
-          input.onPartialMessageContent(partialContent);
+          onPartialMessageContent(partialContent);
         }
       }
     }
 
     const chatCompletion = convertOpenAIStreamDataToChatCompletion(dataList);
     if (chatCompletion instanceof Error) {
-      if (retryCount < 5) {
-        console.error(
-          styleText(
-            "yellow",
-            `Failed to process stream: ${chatCompletion.message}; Retry in ${retryInterval} seconds...`,
-          ),
-        );
-        await new Promise((resolve) =>
-          setTimeout(resolve, retryInterval * 1000),
-        );
-        return callOpenAIChatCompletionsModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-      throw new Error(
-        `Failed to process OpenAI compatible stream after ${retryCount} retries: ${chatCompletion.message}`,
+      return retry(
+        new Error(
+          `Failed to process OpenAI compatible stream: ${chatCompletion.message}`,
+          { cause: chatCompletion },
+        ),
       );
     }
 

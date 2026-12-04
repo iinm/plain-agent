@@ -5,14 +5,13 @@
  */
 
 import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
 import { getGoogleCloudAccessToken } from "./platform/googleCloud.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @callback GeminiModelCaller
  * @param {GeminiModelConfig} config
  * @param {ModelInput} input
- * @param {number=} retryCount
  * @returns {Promise<ModelOutput | Error>}
  */
 
@@ -54,8 +53,15 @@ export function createCacheEnabledGeminiModelCaller(
   };
 
   /** @type {GeminiModelCaller} */
-  async function modelCaller(config, input, retryCount = 0) {
-    return await noThrow(async () => {
+  async function modelCaller(config, input) {
+    return await retryModelCall("Gemini", input, async (attempt) => {
+      const {
+        send,
+        readStream,
+        rejectResponse,
+        onPartialMessageContent,
+        retry,
+      } = attempt;
       const contents = convertGenericMessageToGeminiFormat(input.messages);
       const tools = convertGenericToolDefinitionToGeminiFormat(
         input.tools || [],
@@ -138,7 +144,7 @@ export function createCacheEnabledGeminiModelCaller(
               toolConfig,
             };
 
-      const response = await fetch(url, {
+      const response = await send(url, {
         method: "POST",
         headers: {
           ...headers,
@@ -147,26 +153,10 @@ export function createCacheEnabledGeminiModelCaller(
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(8 * 60 * 1000),
       });
-
-      if (
-        (response.status === 429 || response.status >= 500) &&
-        retryCount < 5
-      ) {
-        const interval = Math.min(2 * 2 ** retryCount, 16);
-        console.error(
-          styleText(
-            "yellow",
-            `Gemini rate limit exceeded. Retrying in ${interval} seconds...`,
-          ),
-        );
-        await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-        return modelCaller(config, input, retryCount + 1);
-      }
-
       if (response.status !== 200) {
-        return new Error(
-          `Failed to call Gemini model: status=${response.status}, body=${await response.text()}`,
-        );
+        return rejectResponse(response, "Failed to call Gemini model", {
+          retryable: response.status === 429 || response.status >= 500,
+        });
       }
 
       if (!response.body) {
@@ -177,10 +167,10 @@ export function createCacheEnabledGeminiModelCaller(
 
       /** @type {GeminiGeneratedContent[]} */
       const streamContents = [];
-      /** @type {PartialMessageContent | undefined} */
       let previousPartialContent;
-
-      for await (const streamContent of readGeminiStreamContents(reader)) {
+      for await (const streamContent of readStream(
+        readGeminiStreamContents(reader),
+      )) {
         streamContents.push(streamContent);
 
         const partialContents =
@@ -190,15 +180,15 @@ export function createCacheEnabledGeminiModelCaller(
           );
         previousPartialContent = partialContents.at(-1);
 
-        if (input.onPartialMessageContent && partialContents.length) {
+        if (onPartialMessageContent && partialContents.length) {
           for (const partialContent of partialContents) {
-            input.onPartialMessageContent(partialContent);
+            onPartialMessageContent(partialContent);
           }
         }
       }
 
-      if (input.onPartialMessageContent && previousPartialContent) {
-        input.onPartialMessageContent({
+      if (onPartialMessageContent && previousPartialContent) {
+        onPartialMessageContent({
           type: previousPartialContent.type,
           position: "stop",
         });
@@ -225,20 +215,7 @@ export function createCacheEnabledGeminiModelCaller(
         message instanceof GeminiNoCandidateError ||
         message instanceof GeminiMalformedFunctionCallError
       ) {
-        if (retryCount < 5) {
-          const interval = Math.min(2 * 2 ** retryCount, 16);
-          console.error(
-            styleText(
-              "yellow",
-              `${message.name}: Retrying in ${interval} seconds...`,
-            ),
-          );
-          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-          return modelCaller(config, input, retryCount + 1);
-        }
-        return new Error(
-          `${message.name}: Retry limit (${retryCount}) exceeded: ${message.message}`,
-        );
+        return retry(message, { diagnostic: message.name });
       }
 
       // Create context cache for next request

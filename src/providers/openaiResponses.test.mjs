@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import fs from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
+import {
+  modelStreamResponse,
+  networkStreamError,
+  sseChunks,
+} from "./modelCall.test.fixtures.mjs";
 import {
   callOpenAIResponsesModel,
   readOpenAIStreamData,
@@ -298,12 +305,9 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
 
     // then: retries stop without exposing the event type, payload, or token
     assert.ok(result instanceof Error);
-    assert.equal(
-      result.message,
-      "OpenAI stream did not complete after retries",
-    );
-    assert.equal(fetchCount, 6);
-    assert.deepEqual(sleeps, [2000, 4000, 8000, 16000, 16000]);
+    assert.equal(result.message, "OpenAI stream did not complete");
+    assert.equal(fetchCount, 5);
+    assert.deepEqual(sleeps, [2000, 4000, 8000, 16000]);
     assert.equal(
       `${result.message}\n${result.stack}`.includes(responseSecret),
       false,
@@ -317,11 +321,12 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
   });
 
   test("does not re-enable Codex authentication retry after other retries", async (t) => {
-    // given: token rotation followed by rate limiting and an incomplete stream
+    // given: two token rotations with rate limiting and an incomplete stream in between
     const directory = await createTempDirectory(t);
     const credentialPath = path.join(directory, "credential.json");
     const oldAccessToken = createAccessToken("old");
     const newAccessToken = createAccessToken("new");
+    const thirdAccessToken = createAccessToken("third");
     await writeCredential(credentialPath, oldAccessToken);
     /** @type {string[]} */
     const authorizations = [];
@@ -346,7 +351,11 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
           response: {},
         });
       }
-      return new Response(null, { status: 401 });
+      if (authorizations.length === 4) {
+        await writeCredential(credentialPath, thirdAccessToken);
+        return new Response(null, { status: 401 });
+      }
+      assert.fail("unexpected extra model request");
     };
 
     // when: a second 401 arrives after the authentication retry was consumed
@@ -373,6 +382,383 @@ describe("callOpenAIResponsesModel (openai-codex)", () => {
       `Bearer ${newAccessToken}`,
     ]);
     assert.deepEqual(sleeps, [2000, 4000]);
+  });
+
+  test("counts a Codex authentication resend against the model attempt limit", async (t) => {
+    // given: three transient failures, followed by a 401 with a rotated token
+    const directory = await createTempDirectory(t);
+    const credentialPath = path.join(directory, "credential.json");
+    const oldToken = createAccessToken("old");
+    const newToken = createAccessToken("new");
+    await writeCredential(credentialPath, oldToken);
+    t.mock.method(console, "error", () => {});
+    /** @type {(string | null)[]} */
+    const authorizations = [];
+    /** @type {typeof fetch} */
+    const fetchImpl = async (_url, init) => {
+      authorizations.push(new Headers(init?.headers).get("authorization"));
+      if (authorizations.length === 4) {
+        await writeCredential(credentialPath, newToken);
+        return new Response(null, { status: 401 });
+      }
+      return new Response(null, { status: 503 });
+    };
+    const sleep = t.mock.fn(async (_milliseconds) => {});
+
+    // when: the credential is updated with just one attempt left
+    const result = await callOpenAIResponsesModel(
+      { name: "openai-codex", variant: "default" },
+      createModelConfig(),
+      { messages: [] },
+      { fetchImpl, openAICodex: { credentialPath }, sleep },
+    );
+
+    // then: the fifth send uses the new token without an additional backoff
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /status=503/);
+    assert.deepEqual(authorizations, [
+      `Bearer ${oldToken}`,
+      `Bearer ${oldToken}`,
+      `Bearer ${oldToken}`,
+      `Bearer ${oldToken}`,
+      `Bearer ${newToken}`,
+    ]);
+    assert.deepEqual(
+      sleep.mock.calls.map((call) => call.arguments),
+      [[2000], [4000], [8000]],
+    );
+  });
+});
+
+describe("callOpenAIResponsesModel network failures", () => {
+  test("shares the attempt limit and backoff across transport and application failures", async (t) => {
+    // given: five failures that occur at different points in the call
+    t.mock.method(console, "error", () => {});
+    const lastError = networkStreamError();
+    const cancel = t.mock.fn();
+    const responses = [
+      () => {
+        throw networkStreamError();
+      },
+      () => new Response(new ReadableStream({ cancel }), { status: 503 }),
+      () => modelStreamResponse([], networkStreamError()),
+      () => streamResponse({ type: "response.in_progress" }),
+      () => {
+        throw lastError;
+      },
+    ];
+    const fetchImpl = t.mock.fn(async () => {
+      const respond = responses.shift();
+      assert.ok(respond, "unexpected extra model request");
+      return respond();
+    });
+    const sleep = t.mock.fn(async (_milliseconds) => {});
+
+    // when: the provider encounters transport failures and an incomplete stream
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      { fetchImpl, sleep },
+    );
+
+    // then: exactly five requests use one backoff sequence
+    assert.equal(result, lastError);
+    assert.equal(fetchImpl.mock.callCount(), 5);
+    assert.equal(cancel.mock.callCount(), 1);
+    assert.deepEqual(
+      sleep.mock.calls.map((call) => call.arguments),
+      [[2000], [4000], [8000], [16000]],
+    );
+  });
+
+  test("does not follow redirects for generation requests", async (t) => {
+    // given: an endpoint redirects to another endpoint that returns 503
+    /** @type {string[]} */
+    const requests = [];
+    const server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      if (request.url === "/v1/responses") {
+        response.writeHead(307, { Location: "/redirected" }).end();
+      } else {
+        response.writeHead(503).end();
+      }
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    t.mock.method(console, "error", () => {});
+    const sleep = t.mock.fn(async () => {});
+
+    // when: calling the model through the redirecting endpoint
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai-compatible",
+        variant: "default",
+        baseURL: `http://127.0.0.1:${address.port}`,
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      { sleep },
+    );
+
+    // then: the redirect is a terminal error and only one POST is sent
+    assert.deepEqual(requests, ["POST /v1/responses"]);
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /status=307/);
+    assert.equal(sleep.mock.callCount(), 0);
+  });
+
+  test("retries a connection failure and then succeeds", async (t) => {
+    // given: the first request fails before the connection is established
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      if (fetchCount === 1) {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("dns"), { code: "ENOTFOUND" }),
+        });
+      }
+      return completedResponse();
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the request is retried once and the response is returned
+    assert.ok(!(result instanceof Error));
+    assert.equal(fetchCount, 2);
+    assert.deepEqual(sleeps, [2000]);
+  });
+
+  test("does not retry a TLS certificate error", async (t) => {
+    // given: the request fails because the certificate is invalid
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("certificate"), {
+          code: "CERT_HAS_EXPIRED",
+        }),
+      });
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the failure is reported without retrying
+    assert.ok(result instanceof Error);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(sleeps, []);
+  });
+
+  test("retries a stream failure before any output", async (t) => {
+    // given: the first response stream fails before emitting content
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      if (fetchCount === 1) {
+        return modelStreamResponse([], networkStreamError());
+      }
+      return completedResponse();
+    };
+
+    // when: calling the model
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: the request is retried once and the response is returned
+    assert.ok(!(result instanceof Error));
+    assert.equal(fetchCount, 2);
+    assert.deepEqual(sleeps, [2000]);
+  });
+
+  test("does not retry a stream failure after partial content", async (t) => {
+    // given: the first response stream emits text and then fails
+    t.mock.method(console, "error", () => {});
+    /** @type {number[]} */
+    const sleeps = [];
+    let fetchCount = 0;
+    const cause = new TypeError("terminated", {
+      cause: new AggregateError([new Error("unrelated"), networkStreamError()]),
+    });
+    /** @type {typeof fetch} */
+    const fetchImpl = async () => {
+      fetchCount++;
+      return modelStreamResponse(
+        sseChunks([{ type: "response.output_text.delta", delta: "partial" }]),
+        cause,
+      );
+    };
+    /** @type {import("../model").PartialMessageContent[]} */
+    const partialContents = [];
+
+    // when: calling the model with a partial content callback
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      {
+        messages: [],
+        onPartialMessageContent: (partialContent) => {
+          partialContents.push(partialContent);
+        },
+      },
+      {
+        fetchImpl,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds);
+        },
+      },
+    );
+
+    // then: it stops without retrying to avoid duplicate output
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /partial output.*UND_ERR_SOCKET/);
+    assert.equal(result.cause, cause);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(sleeps, []);
+    assert.deepEqual(partialContents, [
+      { type: "text", position: "delta", content: "partial" },
+    ]);
+  });
+
+  test("reports a missing completion event after partial content without retrying", async (t) => {
+    // given: a stream emits text and reaches EOF without a completion event
+    const notify = t.mock.fn();
+    const fetchImpl = t.mock.fn(async () =>
+      streamResponse({ type: "response.output_text.delta", delta: "partial" }),
+    );
+    const sleep = t.mock.fn(async () => {});
+
+    // when: calling the model with a partial content callback
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [], onPartialMessageContent: notify },
+      { fetchImpl, sleep },
+    );
+
+    // then: the error explains the missing completion and why replay is unsafe
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /stream did not complete.*lastEvent=/);
+    assert.match(result.message, /not retrying to avoid duplicate output/);
+    assert.equal(notify.mock.callCount(), 1);
+    assert.equal(fetchImpl.mock.callCount(), 1);
+    assert.equal(sleep.mock.callCount(), 0);
+  });
+
+  test("returns an output callback failure without replaying the stream", async (t) => {
+    // given: the callback records a fragment and then fails with a socket-like code
+    const failure = Object.assign(new Error("output failed"), {
+      code: "EPIPE",
+    });
+    const record = t.mock.fn();
+    const input = {
+      messages: [],
+      record,
+      /** @param {import("../model").PartialMessageContent} part */
+      onPartialMessageContent(part) {
+        this.record(part);
+        throw failure;
+      },
+    };
+    const fetchImpl = t.mock.fn(async () =>
+      streamResponse({ type: "response.output_text.delta", delta: "partial" }),
+    );
+    const sleep = t.mock.fn(async () => {});
+
+    // when: the callback throws during processing
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      input,
+      { fetchImpl, sleep },
+    );
+
+    // then: the caller receives the original failure and one notification
+    assert.equal(result, failure);
+    assert.equal(fetchImpl.mock.callCount(), 1);
+    assert.equal(record.mock.callCount(), 1);
+    assert.equal(sleep.mock.callCount(), 0);
   });
 });
 
@@ -448,8 +834,5 @@ function completedResponse() {
 
 /** @param {unknown} event */
 function streamResponse(event) {
-  return new Response(`data: ${JSON.stringify(event)}\n\n`, {
-    status: 200,
-    headers: { "Content-Type": "text/event-stream" },
-  });
+  return modelStreamResponse(sseChunks([event]));
 }

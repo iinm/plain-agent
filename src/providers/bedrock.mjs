@@ -5,24 +5,24 @@
  */
 
 import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { readBedrockStreamEvents } from "./platform/bedrock.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @param {import("../model.definition").PlatformConfig} platformConfig
  * @param {BedrockConverseModelConfig} modelConfig
  * @param {ModelInput} input
- * @param {number} [retryCount]
  * @returns {Promise<ModelOutput | Error>}
  */
 export async function callBedrockConverseModel(
   platformConfig,
   modelConfig,
   input,
-  retryCount = 0,
 ) {
-  return await noThrow(async () => {
+  return await retryModelCall("Bedrock", input, async (attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent } =
+      attempt;
     const messages = convertGenericMessageToBedrockFormat(input.messages);
     const cachedMessages = modelConfig.enablePromptCaching
       ? enablePromptCaching(messages)
@@ -86,45 +86,19 @@ export async function callBedrockConverseModel(
       { region, service: "bedrock", credentials },
     );
 
-    const response = await fetch(url, {
+    const response = await send(url, {
       method: signed.method,
       headers: signed.headers,
       body: signed.body,
       signal: AbortSignal.timeout(8 * 60 * 1000),
     });
-
     if (response.status !== 200) {
-      const errorText = await response.text();
-      console.error(
-        styleText("red", `Bedrock API error: ${response.status} ${errorText}`),
-      );
-
-      // Retry on throttling or server errors
-      if (
-        (response.status === 429 ||
+      return rejectResponse(response, "Bedrock API error", {
+        retryable:
+          response.status === 429 ||
           response.status === 502 ||
-          response.status === 503) &&
-        retryCount < 5
-      ) {
-        const retryInterval = Math.min(2 * 2 ** retryCount, 16);
-        console.error(
-          styleText(
-            "yellow",
-            `Retrying in ${retryInterval} seconds... (attempt ${retryCount + 1})`,
-          ),
-        );
-        await new Promise((resolve) =>
-          setTimeout(resolve, retryInterval * 1000),
-        );
-        return callBedrockConverseModel(
-          platformConfig,
-          modelConfig,
-          input,
-          retryCount + 1,
-        );
-      }
-
-      throw new Error(`Bedrock API error: ${response.status} ${errorText}`);
+          response.status === 503,
+      });
     }
 
     if (!response.body) {
@@ -141,16 +115,16 @@ export async function callBedrockConverseModel(
     let usage;
 
     // Process stream events
-    for await (const event of readBedrockStreamEvents(reader)) {
+    for await (const event of readStream(readBedrockStreamEvents(reader))) {
       const bedrockEvent = /** @type {BedrockStreamEvent} */ (event);
 
-      if (input.onPartialMessageContent) {
+      if (onPartialMessageContent) {
         const partialContents = convertBedrockStreamEventToPartialContent(
           bedrockEvent,
           contentBlockMap,
         );
         for (const partialContent of partialContents) {
-          input.onPartialMessageContent(partialContent);
+          onPartialMessageContent(partialContent);
         }
       }
 

@@ -2,27 +2,21 @@
  * @import { ModelInput, Message, AssistantMessage, ModelOutput, PartialMessageContent } from "../model"
  * @import { OpenAIFunctionToolCall, OpenAIInputImage, OpenAIInputItem, OpenAIModelConfig, OpenAIOutputItem, OpenAIOutputMessage, OpenAIReasoning, OpenAIRequest, OpenAIStreamEvent, OpenAIToolFunction } from "./openaiResponses"
  * @import { OpenAICodexOptions } from "./platform/openaiCodex.mjs"
+ * @import { ModelAttempt } from "./retryModelCall.mjs"
  * @import { ToolDefinition } from "../tool"
  */
 
-import { styleText } from "node:util";
-import { noThrow } from "../utils/noThrow.mjs";
 import { loadAwsCredentials, signAwsRequest } from "./platform/awsSigV4.mjs";
 import { getAzureAccessToken } from "./platform/azure.mjs";
 import { resolveBedrockSigningTarget } from "./platform/bedrock.mjs";
 import { prepareOpenAICodexRequest } from "./platform/openaiCodex.mjs";
+import { retryModelCall } from "./retryModelCall.mjs";
 
 /**
  * @typedef {Object} OpenAIResponsesCallOptions
  * @property {typeof fetch} [fetchImpl]
  * @property {OpenAICodexOptions} [openAICodex]
  * @property {(milliseconds: number) => Promise<void>} [sleep]
- */
-
-/**
- * @typedef {Object} OpenAIResponsesRetryState
- * @property {number} retryCount
- * @property {boolean} codexAuthRetried
  */
 
 /**
@@ -38,35 +32,13 @@ export async function callOpenAIResponsesModel(
   input,
   options = {},
 ) {
-  return await callOpenAIResponsesModelWithRetry(
-    platformConfig,
-    modelConfig,
-    input,
-    options,
-    { retryCount: 0, codexAuthRetried: false },
-  );
-}
-
-/**
- * @param {import("../model.definition").PlatformConfig} platformConfig
- * @param {OpenAIModelConfig} modelConfig
- * @param {ModelInput} input
- * @param {OpenAIResponsesCallOptions} options
- * @param {OpenAIResponsesRetryState} retryState
- * @returns {Promise<ModelOutput | Error>}
- */
-async function callOpenAIResponsesModelWithRetry(
-  platformConfig,
-  modelConfig,
-  input,
-  options,
-  retryState,
-) {
-  return await noThrow(async () => {
-    const fetchImpl = options.fetchImpl ?? fetch;
-    const sleep = options.sleep ?? defaultSleep;
-    const retryCount = retryState.retryCount;
-    let codexAuthRetried = retryState.codexAuthRetried;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let codexAuthRetried = false;
+  /** @type {Awaited<ReturnType<typeof prepareOpenAICodexRequest>> | undefined} */
+  let replacementCodexRequest;
+  const runAttempt = async (/** @type {ModelAttempt} */ attempt) => {
+    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
+      attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -83,24 +55,31 @@ async function callOpenAIResponsesModelWithRetry(
       stream: true,
     };
 
-    let codexRequest =
+    const codexOptions = {
+      ...options.openAICodex,
+      customHeaders: platformConfig.customHeaders,
+    };
+    const codexRequest =
       platformConfig.name === "openai-codex"
-        ? await prepareOpenAICodexRequest(request, {
-            ...options.openAICodex,
-            customHeaders: platformConfig.customHeaders,
-          })
+        ? (replacementCodexRequest ??
+          (await prepareOpenAICodexRequest(request, codexOptions)))
         : undefined;
+    replacementCodexRequest = undefined;
 
     const runFetchForOpenAICodex = async () => {
       if (!codexRequest) {
         throw new Error("OpenAI Codex request is not prepared");
       }
-      return fetchImpl(codexRequest.url, {
-        method: "POST",
-        headers: codexRequest.headers,
-        body: codexRequest.body,
-        signal: AbortSignal.timeout(8 * 60 * 1000),
-      });
+      return send(
+        codexRequest.url,
+        {
+          method: "POST",
+          headers: codexRequest.headers,
+          body: codexRequest.body,
+          signal: AbortSignal.timeout(8 * 60 * 1000),
+        },
+        fetchImpl,
+      );
     };
 
     const runFetchForBedrockMantle = async () => {
@@ -129,12 +108,16 @@ async function callOpenAIResponsesModelWithRetry(
         { region, service, credentials },
       );
 
-      return fetchImpl(url, {
-        method: signed.method,
-        headers: signed.headers,
-        body: signed.body,
-        signal: AbortSignal.timeout(8 * 60 * 1000),
-      });
+      return send(
+        url,
+        {
+          method: signed.method,
+          headers: signed.headers,
+          body: signed.body,
+          signal: AbortSignal.timeout(8 * 60 * 1000),
+        },
+        fetchImpl,
+      );
     };
 
     const runFetchDefault = async () => {
@@ -162,63 +145,56 @@ async function callOpenAIResponsesModelWithRetry(
         }
       })();
 
-      return fetchImpl(`${baseURL}/v1/responses`, {
-        method: "POST",
-        headers: {
-          ...platformConfig.customHeaders,
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
+      return send(
+        `${baseURL}/v1/responses`,
+        {
+          method: "POST",
+          headers: {
+            ...platformConfig.customHeaders,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(request),
+          signal: AbortSignal.timeout(8 * 60 * 1000),
         },
-        body: JSON.stringify(request),
-        signal: AbortSignal.timeout(8 * 60 * 1000),
-      });
+        fetchImpl,
+      );
     };
 
-    let response = codexRequest
-      ? await runFetchForOpenAICodex()
-      : platformConfig.name === "bedrock-mantle"
-        ? await runFetchForBedrockMantle()
-        : await runFetchDefault();
-
-    if (response.status === 401 && codexRequest && !codexAuthRetried) {
-      const previousAuthorization = codexRequest.headers.Authorization;
-      const nextRequest = await prepareOpenAICodexRequest(request, {
-        ...options.openAICodex,
-        customHeaders: platformConfig.customHeaders,
-      });
-      if (nextRequest.headers.Authorization !== previousAuthorization) {
-        codexRequest = nextRequest;
-        codexAuthRetried = true;
-        response = await runFetchForOpenAICodex();
+    const runFetch = () => {
+      if (codexRequest) {
+        return runFetchForOpenAICodex();
       }
-    }
+      if (platformConfig.name === "bedrock-mantle") {
+        return runFetchForBedrockMantle();
+      }
+      return runFetchDefault();
+    };
 
-    const retryInterval = Math.min(2 * 2 ** retryCount, 16);
-    if ((response.status === 429 || response.status >= 500) && retryCount < 5) {
-      console.error(
-        styleText(
-          "yellow",
-          `OpenAI rate limit exceeded. Retry in ${retryInterval} seconds...`,
-        ),
-      );
-      await sleep(retryInterval * 1000);
-      return callOpenAIResponsesModelWithRetry(
-        platformConfig,
-        modelConfig,
-        input,
-        options,
-        { retryCount: retryCount + 1, codexAuthRetried },
-      );
-    }
-
+    const response = await runFetch();
     if (response.status !== 200) {
-      const responseBody =
-        platformConfig.name === "openai-codex"
-          ? undefined
-          : await response.text();
-      throw new Error(
-        `Failed to call OpenAI model: status=${response.status}${responseBody === undefined ? "" : `, body=${responseBody}`}`,
-      );
+      return rejectResponse(response, "Failed to call OpenAI model", {
+        retryable: response.status === 429 || response.status >= 500,
+        includeBody: platformConfig.name !== "openai-codex",
+        retryImmediatelyIf:
+          response.status === 401 && codexRequest && !codexAuthRetried
+            ? async () => {
+                const nextRequest = await prepareOpenAICodexRequest(
+                  request,
+                  codexOptions,
+                );
+                if (
+                  nextRequest.headers.Authorization ===
+                  codexRequest.headers.Authorization
+                ) {
+                  return false;
+                }
+                codexAuthRetried = true;
+                replacementCodexRequest = nextRequest;
+                return true;
+              }
+            : undefined,
+      });
     }
 
     if (!response.body) {
@@ -233,12 +209,12 @@ async function callOpenAIResponsesModelWithRetry(
       platformConfig.name === "openai-codex"
         ? readOpenAICodexStreamData(reader)
         : readOpenAIStreamData(reader);
-    for await (const streamEvent of streamData) {
+    for await (const streamEvent of readStream(streamData)) {
       streamEvents.push(streamEvent);
       const partialContent =
         convertOpenAIStreamDataToAgentPartialContent(streamEvent);
-      if (input.onPartialMessageContent && partialContent) {
-        input.onPartialMessageContent(partialContent);
+      if (onPartialMessageContent && partialContent) {
+        onPartialMessageContent(partialContent);
       }
     }
 
@@ -251,24 +227,11 @@ async function callOpenAIResponsesModelWithRetry(
         platformConfig.name === "openai-codex"
           ? ""
           : `: lastEvent=${lastEvent?.type ?? "none"}`;
-      if (retryCount >= 5) {
-        throw new Error(
-          `OpenAI stream did not complete after retries${lastEventSuffix}`,
-        );
-      }
-      console.error(
-        styleText(
-          "yellow",
-          `OpenAI stream did not complete${lastEventSuffix}. Retry in ${retryInterval} seconds...`,
-        ),
-      );
-      await sleep(retryInterval * 1000);
-      return callOpenAIResponsesModelWithRetry(
-        platformConfig,
-        modelConfig,
-        input,
-        options,
-        { retryCount: retryCount + 1, codexAuthRetried },
+      return retry(
+        new Error(`OpenAI stream did not complete${lastEventSuffix}`),
+        {
+          explainPartialOutput: true,
+        },
       );
     }
 
@@ -288,14 +251,8 @@ async function callOpenAIResponsesModelWithRetry(
       }
       throw error;
     }
-  });
-}
-
-/**
- * @param {number} milliseconds
- */
-async function defaultSleep(milliseconds) {
-  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+  };
+  return await retryModelCall("OpenAI", input, runAttempt, options.sleep);
 }
 
 /**
