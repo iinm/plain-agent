@@ -443,6 +443,7 @@ describe("formatToolUse (patch_file)", () => {
         "+ second new",
       ].join("\n"),
     );
+    assert.ok(output.includes(styleText("green", "+ first new")));
   });
 
   it("escapes controls in both original and submitted patch lines", async () => {
@@ -678,7 +679,7 @@ describe("formatToolUse (patch_file)", () => {
     assert.ok(output.includes(headerStyled));
   });
 
-  it("falls back to verbatim highlight when the file cannot be read", async () => {
+  it("renders the patch body without color when the file cannot be read", async () => {
     // given:
     const patch = [
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
@@ -694,21 +695,24 @@ describe("formatToolUse (patch_file)", () => {
       input: { filePath: "does/not/exist.mjs", patch },
     });
 
-    // then: shows the submitted patch without original lines
+    // then: shows the submitted patch without original lines or diff colors
     assert.equal(
-      stripAnsi(output),
+      output,
       [
         "patch_file",
         'path: "does/not/exist.mjs"',
         "patch:",
-        `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
+        styleText(
+          "cyan",
+          `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
+        ),
         "| first new",
         "\tsecond new\\u001b[K",
       ].join("\n"),
     );
   });
 
-  it("falls back to verbatim highlight when the patch fails to parse", async () => {
+  it("renders the patch body without color when the patch fails to parse", async () => {
     // given: patch that fails to parse
     const patch = ["REPLACE abc 1-1", "new"].join("\n");
 
@@ -720,20 +724,20 @@ describe("formatToolUse (patch_file)", () => {
       input: { filePath: "anything.mjs", patch },
     });
 
-    // then: verbatim styling still applies, headers cyan, body green
+    // then:
     assert.equal(
-      stripAnsi(output),
+      output,
       [
         "patch_file",
         'path: "anything.mjs"',
         "patch:",
-        "REPLACE abc 1-1",
+        styleText("cyan", "REPLACE abc 1-1"),
         "new",
       ].join("\n"),
     );
   });
 
-  it("falls back to verbatim highlight when no nonce can be extracted", async () => {
+  it("renders the patch body without color when no nonce can be extracted", async () => {
     // given: patch contains no "REPLACE ..." or "INSERT ..." header at all.
     const patch = ["plain text", "with no markers"].join("\n");
 
@@ -745,9 +749,9 @@ describe("formatToolUse (patch_file)", () => {
       input: { filePath: "anything.mjs", patch },
     });
 
-    // then: body lines are still passed through verbatim styling.
+    // then:
     assert.equal(
-      stripAnsi(output),
+      output,
       [
         "patch_file",
         'path: "anything.mjs"',

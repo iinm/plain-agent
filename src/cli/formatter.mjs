@@ -940,7 +940,7 @@ async function renderPatch(input, readPatchPreview) {
   if (!patch) {
     return "";
   }
-  const fallback = highlightPatchPlain(patch);
+  const fallback = formatPatchInput(patch);
 
   const nonce = extractPatchNonce(patch);
   if (!nonce) {
@@ -980,15 +980,11 @@ async function renderPatch(input, readPatchPreview) {
 }
 
 /**
- * Verbatim highlighter used as fallback when block-aware rendering is not
- * possible (parse error, missing nonce, etc.).
+ * Format the submitted patch, highlighting only its headers.
  * @param {string} patch
  * @returns {string}
  */
-function highlightPatchPlain(patch) {
-  if (!patch) {
-    return "";
-  }
+function formatPatchInput(patch) {
   // Patch headers look like "REPLACE <nonce> ..." or "INSERT_AFTER <nonce> ...".
   const headerRegex = /^(REPLACE|INSERT_AFTER)\s+\S+(\s.*)?$/;
   return patch
@@ -997,13 +993,7 @@ function highlightPatchPlain(patch) {
       if (headerRegex.test(line)) {
         return styleText("cyan", escapeTerminalControls(line));
       }
-      if (line === "") {
-        return line;
-      }
-      return styleText(
-        "green",
-        escapeTerminalControls(line, { preserveTabs: true }),
-      );
+      return escapeTerminalControls(line, { preserveTabs: true });
     })
     .join("\n");
 }
