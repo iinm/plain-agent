@@ -5,9 +5,156 @@
 import assert from "node:assert";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { createToolExecutor } from "./toolExecutor.mjs";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 
 describe("createToolUseApprover", () => {
+  it("rejects a batch before reviewing it when a later call is denied", async (t) => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [
+        { toolName: "write_file", action: "deny", reason: "Writes disabled" },
+      ],
+      defaultAction: "model_review:auto",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+    /** @type {MessageContentToolUse[]} */
+    const calls = [
+      { type: "tool_use", toolUseId: "read", toolName: "read_file", input: {} },
+      {
+        type: "tool_use",
+        toolUseId: "write",
+        toolName: "write_file",
+        input: {},
+      },
+    ];
+    const callModel = t.mock.fn(async () => new Error("Unexpected review"));
+    const toolExecutor = createToolExecutor(new Map());
+
+    // when:
+    const approval = await approver.approveBatch(calls, {
+      callModel,
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(callModel.mock.callCount(), 0);
+    assert.deepEqual(approval, {
+      action: "deny",
+      toolResults: [
+        toolExecutor.createErrorResult(
+          calls[0],
+          "Tool call skipped because another call in the batch was denied",
+        ),
+        toolExecutor.createErrorResult(
+          calls[1],
+          "Tool call rejected. Writes disabled",
+        ),
+      ],
+    });
+  });
+
+  it("checks paths and the approval limit before giving model review auto authority", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [
+        { toolName: "read_file", action: "allow" },
+        { toolName: "write_file", action: "allow" },
+      ],
+      maxApprovals: 1,
+      defaultAction: "model_review:auto",
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    /** @type {MessageContentToolUse} */
+    const call = {
+      type: "tool_use",
+      toolUseId: "command",
+      toolName: "exec_command",
+      input: { command: "cat", args: ["../outside.txt"] },
+    };
+    /** @type {MessageContentToolUse} */
+    const read = {
+      type: "tool_use",
+      toolUseId: "read",
+      toolName: "read_file",
+      input: { filePath: "script.sh" },
+    };
+
+    // when:
+    const unsafeDecision = await toolApprover.isAllowedToolUse(call);
+    const eligibleCall = { ...call, input: { command: "pwd" } };
+    const first = await toolApprover.isAllowedToolUse(eligibleCall);
+    const second = await toolApprover.isAllowedToolUse(eligibleCall);
+    const reviewRead = await toolApprover.canReadForModelReview(read);
+    const outsideRead = await toolApprover.canReadForModelReview({
+      ...read,
+      input: { filePath: "../outside.txt" },
+    });
+    const writeAsRead = await toolApprover.canReadForModelReview({
+      ...read,
+      toolName: "write_file",
+    });
+
+    // then:
+    assert.equal(unsafeDecision.action, "model_review:ask");
+    assert.equal(first.action, "model_review:auto");
+    assert.equal(second.action, "model_review:ask");
+    assert.match(second.reason ?? "", /Auto-approval limit/);
+    assert.equal(reviewRead, true);
+    assert.equal(outsideRead, false);
+    assert.equal(writeAsRead, false);
+  });
+
+  it("restores the approval count when a reviewed batch needs manual approval", async () => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [{ toolName: "read_file", action: "allow" }],
+      defaultAction: "model_review:auto",
+      maxApprovals: 1,
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    const toolExecutor = createToolExecutor(new Map());
+    /** @param {string} toolUseId @returns {MessageContentToolUse} */
+    const call = (toolUseId) => ({
+      type: "tool_use",
+      toolUseId,
+      toolName: "exec_command",
+      input: { command: "pwd" },
+    });
+    /** @param {string} verdict @returns {import("./model").ModelOutput} */
+    const review = (verdict) => ({
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ verdict, reason: "hint" }),
+          },
+        ],
+      },
+    });
+
+    // when:
+    const manual = await approver.approveBatch([call("first")], {
+      callModel: async () => review("needs_approval"),
+      toolDefs: [],
+      toolExecutor,
+    });
+    const automatic = await approver.approveBatch([call("second")], {
+      callModel: async () => review("safe"),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(manual.action, "ask");
+    assert.equal(automatic.action, "allow");
+  });
+
   it("should approve allowed tool use up to maxAutoApprovals", async () => {
     // given:
     const toolApprover = createToolUseApprover({
@@ -108,6 +255,30 @@ describe("createToolUseApprover", () => {
     assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
       action: "ask",
       reason: "Invalid approval rule action (default: ask)",
+    });
+  });
+
+  it("should fall back to ask when defaultAction is invalid (typo)", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [],
+      // @ts-expect-error
+      defaultAction: "denyy",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "ls" },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "ask",
     });
   });
 
@@ -588,31 +759,7 @@ describe("createToolUseApprover", () => {
     });
   });
 
-  it("should fall back to ask when defaultAction is not a known action", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 2,
-      maskApprovalInput: (_name, input) => input,
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "exec_command",
-      input: { command: "ls" },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-    });
-  });
-
-  it("should fall back to ask when defaultAction is invalid and path validation rejects an allowed call", async () => {
+  it("should ask with path details when path validation rejects an allowed call", async () => {
     // given:
     const toolApprover = createToolUseApprover({
       patterns: [
@@ -622,8 +769,7 @@ describe("createToolUseApprover", () => {
           action: "allow",
         },
       ],
-      // @ts-expect-error
-      defaultAction: "denyy",
+      defaultAction: "ask",
       maxApprovals: 2,
       maskApprovalInput: (_name, input) => input,
     });
@@ -641,42 +787,6 @@ describe("createToolUseApprover", () => {
     assert.strictEqual(decision.action, "ask");
     assert.strictEqual(decision.reason, "Path traversal (..)");
     assert.strictEqual(decision.path?.input, "../parent-file");
-  });
-
-  it("should fall back to ask when defaultAction is invalid and the approval limit is exceeded", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [
-        {
-          toolName: "exec_command",
-          input: { command: "cat" },
-          action: "allow",
-        },
-      ],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 1,
-      maskApprovalInput: (_name, input) => input,
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "exec_command",
-      input: { command: "cat", args: ["README.md"] },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "allow",
-    });
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-      reason: "Auto-approval limit exceeded (1)",
-    });
   });
 
   it("should deny when a pattern action is invalid and defaultAction is deny", async () => {
@@ -729,32 +839,6 @@ describe("createToolUseApprover", () => {
     // when/then:
     assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
       action: "ask",
-    });
-  });
-
-  it("should fall back to ask with the blocker reason when defaultAction is not a known action", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [{ toolName: "web_fetch", action: "allow" }],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 2,
-      maskApprovalInput: (_name, input) => ({ url: String(input.url) }),
-      findAutoApprovalBlocker: () => "Blocked by test",
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "web_fetch",
-      input: { url: "https://other.com/a", question: "?" },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-      reason: "Blocked by test",
     });
   });
 });

@@ -96,6 +96,41 @@ describe("retryModelCall", () => {
     assert.equal(sleep.mock.callCount(), 0);
   });
 
+  test("cancels the request without retrying when the caller's deadline expires", async (t) => {
+    // given:
+    const controller = new AbortController();
+    const timeout = new DOMException("Review deadline", "TimeoutError");
+    const sleep = t.mock.fn(async () => {});
+    const fetch = t.mock.fn(
+      /** @type {typeof globalThis.fetch} */
+      (
+        async (_url, init) => {
+          controller.abort(timeout);
+          init?.signal?.throwIfAborted();
+          return new Response("The request should have been cancelled");
+        }
+      ),
+    );
+
+    // when:
+    const result = await retryModelCall(
+      "model",
+      { messages: [], signal: controller.signal },
+      (attempt) =>
+        attempt.send(
+          "https://example.test",
+          { signal: AbortSignal.timeout(30_000) },
+          fetch,
+        ),
+      sleep,
+    );
+
+    // then:
+    assert.equal(result, timeout);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(sleep.mock.callCount(), 0);
+  });
+
   test("does not retry an application failure after an empty partial notification", async (t) => {
     // given: an attempt that emits a start event and encounters a retryable application error
     const failure = new Error("missing result");

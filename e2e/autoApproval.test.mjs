@@ -148,6 +148,126 @@ describe("auto-approval", () => {
     );
   });
 
+  for (const { mode, verdict, needsApproval } of [
+    { mode: "auto", verdict: "safe", needsApproval: false },
+    { mode: "ask", verdict: "safe", needsApproval: true },
+    { mode: "auto", verdict: "needs_approval", needsApproval: true },
+    { mode: "auto", verdict: "invalid", needsApproval: true },
+  ]) {
+    it(`reviews the full batch for model_review:${mode} with verdict ${verdict}`, async () => {
+      // given:
+      const configPath = path.join(workDir, ".plain-agent", "config.json");
+      const originalConfig = await fs.readFile(configPath, "utf8");
+      cleanups.push(() => fs.writeFile(configPath, originalConfig));
+      const config = JSON.parse(originalConfig);
+      config.autoApproval = {
+        maxApprovals: 2,
+        patterns: [
+          {
+            toolName: "exec_command",
+            input: { command: "sh" },
+            action: `model_review:${mode}`,
+          },
+        ],
+      };
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const scriptPath = "review-script.sh";
+      const script = "printf 'reviewed script ran\\n'";
+      await fs.writeFile(path.join(workDir, scriptPath), `${script}\n`);
+      execFileSync("git", ["add", scriptPath], { cwd: workDir });
+      cleanups.push(async () => {
+        execFileSync("git", ["rm", "-f", scriptPath], { cwd: workDir });
+      });
+
+      const proposedCalls = [
+        {
+          toolCallId: "list",
+          toolName: "exec_command",
+          args: { command: "ls" },
+        },
+        {
+          toolCallId: "script",
+          toolName: "exec_command",
+          args: { command: "sh", args: [scriptPath] },
+        },
+      ];
+      /** @type {string[]} */
+      const requests = [];
+      const hint =
+        verdict === "safe"
+          ? "Only prints a line."
+          : "Check the script before running.";
+      respondWith = (body) => {
+        requests.push(body);
+        switch (requests.length) {
+          case 1:
+            return sseToolCallsResponse(proposedCalls);
+          case 2:
+            return sseToolCallResponse("inspect", "read_file", {
+              filePath: scriptPath,
+            });
+          case 3:
+            return sseTextResponse(
+              verdict === "invalid"
+                ? "unstructured verdict"
+                : JSON.stringify({ verdict, reason: hint }),
+            );
+          default:
+            return sseTextResponse("reviewed-batch-done");
+        }
+      };
+      const { proc, output } = spawnAgent(workDir);
+      cleanups.push(() => closeAndWaitForExit(proc));
+
+      // when:
+      await waitForCliReady(proc, output);
+      proc.stdin.write("inspect and run the batch\n");
+
+      // then:
+      if (needsApproval) {
+        await waitForOutput(output, /Approve all 2 tool calls\?/, 3000);
+        const rendered = stripVTControlCharacters(output.join(""));
+        assert.ok(rendered.includes("Model review ("));
+        assert.ok(
+          rendered.includes(verdict === "invalid" ? "invalid verdict" : hint),
+        );
+        assert.equal(requests.length, 3);
+        proc.stdin.write("y\n");
+      }
+      await waitForOutput(output, /reviewed-batch-done/, 3000);
+      const reviewRequest = JSON.parse(requests[1]);
+      assert.deepEqual(
+        reviewRequest.tools.map(
+          (/** @type {{ function: { name: string } }} */ tool) =>
+            tool.function.name,
+        ),
+        ["read_file"],
+      );
+      const batch = JSON.parse(reviewRequest.messages[1].content[0].text);
+      assert.match(batch.toolDescriptions.exec_command, /Run a command/);
+      assert.deepEqual(
+        batch.calls.map(
+          (
+            /** @type {{ toolName: string, input: object }} */ {
+              toolName,
+              input,
+            },
+          ) => ({ toolName, input }),
+        ),
+        proposedCalls.map(({ toolName, args }) => ({ toolName, input: args })),
+      );
+      assert.ok(requests[2].includes(`1:${lineHash(script)}|`));
+      assert.ok(requests[3].includes("reviewed script ran"));
+      assert.ok(!requests[3].includes('"tool_call_id":"inspect"'));
+      if (!needsApproval) {
+        const rendered = stripVTControlCharacters(output.join(""));
+        assert.match(rendered, /Model review \(safe\)/);
+        assert.ok(rendered.includes(hint));
+        assert.doesNotMatch(rendered, /Approve/);
+      }
+    });
+  }
+
   it("shows original patch lines only for files eligible for auto-approved reads", async () => {
     // given:
     const visible = "visible original";

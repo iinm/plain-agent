@@ -4,6 +4,7 @@
  * @import { CostTracker } from "../metrics/costTracker.mjs";
  * @import { ClaudeCodePlugin } from "../claudeCodePlugin.mjs"
  * @import { Tool, SandboxModeProvider } from "../tool"
+ * @import { ModelReviewResult } from "../modelReview.mjs"
  * @import { PartialMessageContent } from "../model"
  */
 
@@ -461,7 +462,7 @@ export function startInteractiveSession({
           }
 
           state.awaitingToolApproval = true;
-          const { manualApprovals, toolUseCount } = event;
+          const { manualApprovals, modelReview, toolUseCount } = event;
           const hasMixedApprovals =
             manualApprovals.length > 0 && manualApprovals.length < toolUseCount;
           const approvalsToExplain = hasMixedApprovals
@@ -497,6 +498,7 @@ export function startInteractiveSession({
               }
             }
           }
+          if (modelReview) printModelReview(modelReview);
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";
           cli.setPrompt(
             getCliPrompt(
@@ -516,8 +518,14 @@ export function startInteractiveSession({
           cli.setPrompt(currentCliPrompt);
           break;
 
+        case "model_review":
+          printModelReview(event.modelReview);
+          break;
+
         case "token_usage":
-          console.log(formatProviderTokenUsage(event.usage));
+          if (event.source !== "model_review") {
+            console.log(formatProviderTokenUsage(event.usage));
+          }
           break;
 
         case "error":
@@ -549,6 +557,13 @@ export function startInteractiveSession({
 
   consumeAgentEvents();
   cli.prompt();
+}
+
+/** @param {ModelReviewResult} modelReview */
+function printModelReview(modelReview) {
+  const verdict = modelReview.verdict === "safe" ? "safe" : "needs approval";
+  console.log(`\n${styleText("bold", `Model review (${verdict})`)}`);
+  console.log(escapeTerminalControls(modelReview.reason));
 }
 
 /**

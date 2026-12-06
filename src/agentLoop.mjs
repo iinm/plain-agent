@@ -2,7 +2,7 @@
  * @import { AgentEventSink, AgentBudgetConfig, ToolApprovalDecision } from "./agent"
  * @import { StateManager } from "./agentState.mjs"
  * @import { CallModel, MessageContentText, MessageContentImage, MessageContentToolResult, PartialMessageContent, MessageContentToolUse, ProviderTokenUsage } from "./model"
- * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
+ * @import { ToolDefinition, ToolUseApprover } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs";
  * @import { SubagentManager } from "./subagent.mjs"
  * @import { CompactContextInput } from "./tools/compactContext"
@@ -14,6 +14,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
 
 /**
  * @typedef {Object} PauseSignal
+ * @property {AbortSignal} signal - Aborts an in-progress review when paused
  * @property {() => boolean} isPaused - Returns true if auto-approve should be paused
  * @property {() => void} reset - Resets the paused state
  */
@@ -21,6 +22,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
 /**
  * @typedef {Object} AgentLoopConfig
  * @property {CallModel} callModel - Function to call the language model
+ * @property {CallModel} [reviewCallModel] - Dedicated model caller for tool approval reviews (defaults to callModel)
  * @property {StateManager} stateManager - State manager for message handling
  * @property {ToolDefinition[]} toolDefs - Tool definitions for the model
  * @property {ToolExecutor} toolExecutor - Tool executor instance
@@ -43,6 +45,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
  */
 export function createAgentLoop({
   callModel,
+  reviewCallModel = callModel,
   stateManager,
   toolDefs,
   toolExecutor,
@@ -59,6 +62,21 @@ export function createAgentLoop({
     turns: 0,
     turnsAfterBudgetSoftLimitPrompt: -1,
   };
+
+  /**
+   * @param {ProviderTokenUsage | undefined} usage
+   * @param {"model_review"} [source]
+   */
+  function recordTokenUsage(usage, source) {
+    if (usage) {
+      emitEvent({
+        timestamp: new Date(),
+        type: "token_usage",
+        usage,
+        ...(source && { source }),
+      });
+    }
+  }
 
   /**
    * Reset per-turn signals, apply a state mutation, then run the turn loop.
@@ -161,13 +179,7 @@ export function createAgentLoop({
 
       const { message: assistantMessage, providerTokenUsage } = modelOutput;
       stateManager.appendMessages([assistantMessage]);
-      if (providerTokenUsage) {
-        emitEvent({
-          timestamp: new Date(),
-          type: "token_usage",
-          usage: providerTokenUsage,
-        });
-      }
+      recordTokenUsage(providerTokenUsage);
 
       // Gemini may stop with "thinking" -> continue
       const lastContent = assistantMessage.content.at(-1);
@@ -212,81 +224,43 @@ export function createAgentLoop({
         continue;
       }
 
-      // Consume auto-approvals in request order, including sandbox checks.
-      /** @type {ToolUseCheckResult[]} */
-      const decisions = [];
-      /** @type {"deny" | "path_resolution_error" | undefined} */
-      let blockedBy;
-      for (const toolUse of toolUseParts) {
-        const decision = await toolUseApprover.isAllowedToolUse(toolUse);
-        decisions.push(decision);
-        if (
-          decision.action === "deny" ||
-          decision.action === "path_resolution_error"
-        ) {
-          blockedBy = decision.action;
-          break;
-        }
-      }
-
-      if (blockedBy) {
-        const skippedMessage =
-          blockedBy === "path_resolution_error"
-            ? "Skipped because a file path could not be resolved for another tool call in the same batch."
-            : "Tool call skipped because another call in the batch was denied";
-        const toolResults = toolUseParts.map((toolUse, index) => {
-          const decision = decisions.at(index);
-          if (decision?.action === "path_resolution_error") {
-            return toolExecutor.createErrorResult(
-              toolUse,
-              `Could not resolve file path: ${decision.reason}`,
-            );
+      const approval = await toolUseApprover.approveBatch(toolUseParts, {
+        callModel: async (input) => {
+          const output = await reviewCallModel(input);
+          if (!(output instanceof Error)) {
+            recordTokenUsage(output.providerTokenUsage, "model_review");
           }
-          if (decision?.action === "deny") {
-            return toolExecutor.createErrorResult(
-              toolUse,
-              `Tool call rejected. ${decision.reason || ""}`.trim(),
-            );
-          }
-
-          return toolExecutor.createErrorResult(toolUse, skippedMessage);
-        });
-        stateManager.appendMessages([{ role: "user", content: toolResults }]);
+          return output;
+        },
+        toolDefs,
+        toolExecutor,
+        pauseSignal: pauseSignal.signal,
+      });
+      if (approval.action === "deny") {
+        stateManager.appendMessages([
+          { role: "user", content: approval.toolResults },
+        ]);
         continue;
       }
-
-      const manualApprovals = decisions.flatMap((decision, index) =>
-        decision.action === "ask"
-          ? [
-              {
-                callNumber: index + 1,
-                toolName: toolUseParts[index].toolName,
-                reason: decision.reason,
-                path: decision.path,
-              },
-            ]
-          : [],
-      );
-      if (manualApprovals.length > 0) {
-        emitEvent({
-          timestamp: new Date(),
-          type: "tool_use_request",
-          toolUseCount: toolUseParts.length,
-          manualApprovals,
-        });
-        break;
-      }
-
-      // Ctrl-C during model call: skip execution and ask for approval
-      if (pauseSignal.isPaused()) {
+      if (approval.action === "ask") {
         pauseSignal.reset();
         emitEvent({
           timestamp: new Date(),
           type: "tool_use_request",
           toolUseCount: toolUseParts.length,
-          manualApprovals,
+          manualApprovals: approval.manualApprovals,
+          ...(approval.modelReview && { modelReview: approval.modelReview }),
         });
         break;
+      }
+
+      // A safe review runs without a prompt, so surface it before execution.
+      if (approval.modelReview) {
+        emitEvent({
+          timestamp: new Date(),
+          type: "model_review",
+          modelReview: approval.modelReview,
+        });
       }
 
       const executionResult = await toolExecutor.executeBatch(toolUseParts);
