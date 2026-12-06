@@ -5,6 +5,9 @@
 
 import { noThrow } from "./utils/noThrow.mjs";
 
+export const redactedOutputMessage =
+  "The output contains configured secret values.";
+
 /**
  * @typedef {ReturnType<typeof createToolExecutor>} ToolExecutor
  */
@@ -248,10 +251,7 @@ export function createToolExecutor(toolByName, options = {}) {
       }
       const text = maskSecrets(part.text);
       if (rejectRedactedOutput && text !== part.text) {
-        return createErrorResult(
-          toolUse,
-          "The output contains configured secret values.",
-        );
+        return createErrorResult(toolUse, redactedOutputMessage);
       }
       maskedContent.push({ ...part, text });
     }

@@ -21,7 +21,7 @@ const command = {
 /** @type {ToolUseDecision[]} */
 const decisions = [{ action: "model_review:auto" }];
 
-for (const scenario of ["read failed", "file changed", "different sandbox"]) {
+for (const scenario of ["file changed", "different sandbox"]) {
   test(`model review requires manual approval: ${scenario}`, async () => {
     // given:
     let modelCalls = 0;
@@ -29,11 +29,9 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
     const { readTool, execTool, reviewContext } = reviewTools();
     readTool.impl = async () => {
       fileReads++;
-      return scenario === "read failed"
-        ? new Error("File is missing")
-        : scenario === "file changed" && fileReads > 1
-          ? "updated contents"
-          : "original contents";
+      return scenario === "file changed" && fileReads > 1
+        ? "updated contents"
+        : "original contents";
     };
     if (scenario === "different sandbox") {
       execTool.getSandboxMode = () => ({ mode: "unsandboxed" });
@@ -71,10 +69,7 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
 
     // then:
     assert.equal(review.verdict, "needs_approval");
-    if (scenario === "read failed") {
-      assert.match(review.reason, /could not read "script.sh"/);
-      assert.equal(modelCalls, 1);
-    } else if (scenario === "file changed") {
+    if (scenario === "file changed") {
       assert.match(review.reason, /could not be verified again/);
       assert.equal(fileReads, 2);
     } else {
@@ -82,6 +77,71 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
     }
   });
 }
+
+test("continues after a review read fails", async () => {
+  // given:
+  let modelCalls = 0;
+  let fileReads = 0;
+  /** @type {import("./model").Message[] | undefined} */
+  let messagesAfterRead;
+  const { readTool, reviewContext } = reviewTools();
+  readTool.impl = async () => {
+    fileReads++;
+    return new Error("File is missing");
+  };
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    modelCalls++;
+    if (modelCalls === 1) {
+      return {
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              toolName: "read_file",
+              toolUseId: "inspect",
+              input: { filePath: "script.sh" },
+            },
+          ],
+        },
+      };
+    }
+    messagesAfterRead = messages;
+    return verdict("The batch creates the script it runs.");
+  };
+  /** @type {MessageContentToolUse} */
+  const writeCommand = {
+    type: "tool_use",
+    toolName: "write_file",
+    toolUseId: "write",
+    input: { filePath: "script.sh", content: "printf 'hi'\n" },
+  };
+
+  // when:
+  const review = await reviewToolBatch(
+    { callModel, toolDefs: [readTool.def], ...reviewContext },
+    [writeCommand, command],
+    [{ action: "model_review:auto" }, { action: "model_review:auto" }],
+  );
+
+  // then:
+  assert.deepEqual(review, {
+    verdict: "safe",
+    reason: "The batch creates the script it runs.",
+  });
+  assert.equal(modelCalls, 2);
+  assert.equal(fileReads, 1);
+  assert.ok(messagesAfterRead);
+  const lastMessage = messagesAfterRead.at(-1);
+  assert.ok(lastMessage);
+  const readResult = lastMessage.content[0];
+  assert.ok(readResult.type === "tool_result");
+  assert.equal(readResult.isError, true);
+  const readText = readResult.content[0];
+  assert.ok(readText.type === "text");
+  assert.match(readText.text, /could not read "script.sh"/);
+});
 
 for (const [label, response] of [
   [
