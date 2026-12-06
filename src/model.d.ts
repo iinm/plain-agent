@@ -6,6 +6,7 @@ export type ModelInput = {
   messages: Message[];
   tools?: ToolDefinition[];
   onPartialMessageContent?: (partialContent: PartialMessageContent) => void;
+  signal?: AbortSignal;
   /** Keep a separate conversation from using or changing the caller's explicit cache. */
   disableExplicitCaching?: boolean;
 

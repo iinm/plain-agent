@@ -156,9 +156,10 @@ export function createToolExecutor(toolByName, options = {}) {
   /**
    * Validate and execute multiple tools
    * @param {MessageContentToolUse[]} toolUseParts
+   * @param {{ rejectRedactedOutput?: boolean }} [options]
    * @returns {Promise<ExecuteBatchResult>}
    */
-  const executeBatch = async (toolUseParts) => {
+  const executeBatch = async (toolUseParts, options) => {
     const validation = validateBatch(toolUseParts);
 
     if (!validation.isValid) {
@@ -173,7 +174,7 @@ export function createToolExecutor(toolByName, options = {}) {
 
     const results = [];
     for (const toolUse of toolUseParts) {
-      results.push(await execute(toolUse));
+      results.push(await execute(toolUse, options?.rejectRedactedOutput));
     }
 
     return {
@@ -213,9 +214,10 @@ export function createToolExecutor(toolByName, options = {}) {
   /**
    * Execute a tool use and return the result
    * @param {MessageContentToolUse} toolUse
+   * @param {boolean} [rejectRedactedOutput]
    * @returns {Promise<MessageContentToolResult>}
    */
-  const execute = async (toolUse) => {
+  const execute = async (toolUse, rejectRedactedOutput) => {
     const tool = toolByName.get(toolUse.toolName);
     if (!tool) {
       return {
@@ -235,27 +237,30 @@ export function createToolExecutor(toolByName, options = {}) {
       return createErrorResult(toolUse, result.message);
     }
 
-    if (typeof result === "string") {
-      return {
-        type: "tool_result",
-        toolUseId: toolUse.toolUseId,
-        toolName: toolUse.toolName,
-        content: [{ type: "text", text: maskSecrets(result) }],
-      };
+    /** @type {MessageContentToolResult["content"]} */
+    const content =
+      typeof result === "string" ? [{ type: "text", text: result }] : result;
+    const maskedContent = [];
+    for (const part of content) {
+      if (part.type !== "text") {
+        maskedContent.push(part);
+        continue;
+      }
+      const text = maskSecrets(part.text);
+      if (rejectRedactedOutput && text !== part.text) {
+        return createErrorResult(
+          toolUse,
+          "The output contains configured secret values.",
+        );
+      }
+      maskedContent.push({ ...part, text });
     }
 
     return {
       type: "tool_result",
       toolUseId: toolUse.toolUseId,
       toolName: toolUse.toolName,
-      content: result.map((part) =>
-        part.type === "text"
-          ? {
-              ...part,
-              text: maskSecrets(part.text),
-            }
-          : part,
-      ),
+      content: maskedContent,
     };
   };
 

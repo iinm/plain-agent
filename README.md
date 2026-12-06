@@ -139,10 +139,11 @@ rule-based automatic reads for the reviewer to open it.
   `safe` and the existing auto-approval checks pass. An unsafe or unverified
   result requires manual approval. Any existing denial still blocks the batch.
 
-Automatic review rechecks the file contents it inspected before execution. A
-failed read or a command with different sandbox settings requires manual
-approval. The model evaluates effects that depend on runtime behavior or
-earlier tool calls using the inputs in the batch.
+Automatic review rereads the line ranges shown to the model before execution.
+Files can still change during execution, including between calls in a batch.
+A failed read, configured secret in the review inputs, different sandbox
+settings, or a review exceeding 60 seconds requires manual approval. Ctrl-C
+pauses review and brings up the manual approval prompt.
 
 For example, this pattern asks the model to inspect shell scripts and provide
 an approval hint.

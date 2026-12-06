@@ -15,6 +15,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
 
 /**
  * @typedef {Object} PauseSignal
+ * @property {AbortSignal} signal - Aborts an in-progress review when paused
  * @property {() => boolean} isPaused - Returns true if auto-approve should be paused
  * @property {() => void} reset - Resets the paused state
  */
@@ -267,7 +268,7 @@ export function createAgentLoop({
           toolDefs,
           toolExecutor,
           toolUseApprover,
-          isPaused: pauseSignal.isPaused,
+          pauseSignal: pauseSignal.signal,
         },
         toolUseParts,
         decisions,

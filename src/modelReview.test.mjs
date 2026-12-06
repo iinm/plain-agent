@@ -64,7 +64,6 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
         toolDefs: [readTool.def],
         toolExecutor,
         toolUseApprover,
-        isPaused: () => false,
       },
       [command],
       decisions,
@@ -97,7 +96,6 @@ test("masks the full approval hint before limiting its length", async () => {
       toolDefs: [],
       toolExecutor,
       toolUseApprover,
-      isPaused: () => false,
     },
     [command],
     decisions,
@@ -108,6 +106,103 @@ test("masks the full approval hint before limiting its length", async () => {
   assert.equal(review.reason.length, 2000);
   assert.match(review.reason, /\*\*\* m$/);
   assert.doesNotMatch(review.reason, /senti/);
+});
+
+test("keeps configured secrets in the proposal out of the review request", async (t) => {
+  // given:
+  const secret = 'sentinel-"secret"';
+  const { execTool, toolExecutor, toolUseApprover } = reviewTools();
+  execTool.maskSecrets = createSecretMasker({ token: secret });
+  const callModel = t.mock.fn(async () => verdict("Looks safe."));
+  const call = { ...command, input: { command: "printf", args: [secret] } };
+
+  // when:
+  const review = await reviewToolBatch(
+    { callModel, toolDefs: [execTool.def], toolExecutor, toolUseApprover },
+    [call],
+    decisions,
+  );
+
+  // then:
+  assert.equal(callModel.mock.callCount(), 0);
+  assert.equal(review?.verdict, "needs_approval");
+  assert.match(review.reason, /contains configured secret values/);
+  assert.ok(!review.reason.includes(secret));
+});
+
+test("requires manual approval when a review read contains a configured secret", async (t) => {
+  // given:
+  const secret = "sentinel-secret";
+  const { execTool, readTool, toolExecutor, toolUseApprover } = reviewTools();
+  execTool.maskSecrets = createSecretMasker({ token: secret });
+  readTool.impl = async () => `text with ${secret}`;
+  const callModel = t.mock.fn(
+    /** @returns {Promise<import("./model").ModelOutput>} */
+    async () => ({
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            toolName: "read_file",
+            toolUseId: "inspect",
+            input: { filePath: "script.sh" },
+          },
+        ],
+      },
+    }),
+  );
+
+  // when:
+  const review = await reviewToolBatch(
+    { callModel, toolDefs: [readTool.def], toolExecutor, toolUseApprover },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(callModel.mock.callCount(), 1);
+  assert.equal(review?.verdict, "needs_approval");
+  assert.match(review.reason, /contains configured secret values/);
+  assert.ok(!review.reason.includes(secret));
+});
+
+test("returns manual approval on pause without waiting for a verdict", async () => {
+  // given:
+  const pause = new AbortController();
+  const { toolExecutor, toolUseApprover } = reviewTools();
+  /** @type {PromiseWithResolvers<import("./model").ModelOutput>} */
+  const response = Promise.withResolvers();
+  /** @type {AbortSignal | undefined} */
+  let requestSignal;
+  /** @type {CallModel} */
+  const callModel = ({ signal }) => {
+    requestSignal = signal;
+    return response.promise;
+  };
+
+  // when:
+  const pending = reviewToolBatch(
+    {
+      callModel,
+      toolDefs: [],
+      toolExecutor,
+      toolUseApprover,
+      pauseSignal: pause.signal,
+    },
+    [command],
+    decisions,
+  );
+  pause.abort();
+  const review = await pending;
+  response.resolve(verdict("Late safe verdict."));
+
+  // then:
+  assert.equal(requestSignal?.aborted, true);
+  assert.deepEqual(review, {
+    verdict: "needs_approval",
+    reason: "Model review was paused.",
+  });
 });
 
 function reviewTools() {

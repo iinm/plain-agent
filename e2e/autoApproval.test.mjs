@@ -244,6 +244,7 @@ describe("auto-approval", () => {
         ["read_file"],
       );
       const batch = JSON.parse(reviewRequest.messages[1].content[0].text);
+      assert.match(batch.toolDescriptions.exec_command, /Run a command/);
       assert.deepEqual(
         batch.calls.map(
           (
