@@ -27,6 +27,7 @@ export function createToolUseApprover({
   resolveFileTarget,
   shouldSkipPathValidation = () => false,
 }) {
+  const fallbackAction = defaultAction === "deny" ? "deny" : "ask";
   const state = {
     approvalCount: 0,
   };
@@ -90,15 +91,15 @@ export function createToolUseApprover({
         continue;
       }
 
-      const action = pattern.action ?? defaultAction;
+      const action = pattern.action ?? fallbackAction;
 
       if (!["allow", "deny", "ask"].includes(action)) {
-        return defaultAction === "ask"
+        return fallbackAction === "ask"
           ? {
               action: "ask",
               reason: "Invalid approval rule action (default: ask)",
             }
-          : { action: defaultAction };
+          : { action: fallbackAction };
       }
 
       if (action === "deny") {
@@ -113,7 +114,7 @@ export function createToolUseApprover({
       return pattern.reason ? { action, reason: pattern.reason } : { action };
     }
 
-    return { action: defaultAction };
+    return { action: fallbackAction };
   }
 
   /**
@@ -139,19 +140,19 @@ export function createToolUseApprover({
             allowGitUnmanagedFiles,
           );
     if (failure !== undefined) {
-      if (defaultAction === "ask") {
+      if (fallbackAction === "ask") {
         return { action: "ask", reason: failure.reason, path: failure.path };
       }
       const reason = `Path validation failed: ${failure.reason}`;
       return {
-        action: defaultAction,
+        action: fallbackAction,
         reason: failure.path ? `${reason}: ${failure.path.input}` : reason,
       };
     }
 
     const blocker = findAutoApprovalBlocker(toolUse.toolName, maskedInput);
     if (blocker !== undefined) {
-      return { action: defaultAction, reason: blocker };
+      return { action: fallbackAction, reason: blocker };
     }
 
     const nextApprovalCount = state.approvalCount + 1;
@@ -160,7 +161,7 @@ export function createToolUseApprover({
       return { action: "allow" };
     }
     return {
-      action: defaultAction,
+      action: fallbackAction,
       reason: `Auto-approval limit exceeded (${max})`,
     };
   }
