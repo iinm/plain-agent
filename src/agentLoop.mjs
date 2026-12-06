@@ -12,7 +12,6 @@ import { styleText } from "node:util";
 import { reviewToolBatch } from "./modelReview.mjs";
 import { buildCompactPrompt } from "./prompt.mjs";
 import { compactContextToolName } from "./tools/compactContext.mjs";
-import { isModelReviewAction } from "./toolUseApprover.mjs";
 
 /**
  * @typedef {Object} PauseSignal
@@ -256,28 +255,23 @@ export function createAgentLoop({
         continue;
       }
 
-      const modelReview = decisions.some(({ action }) =>
-        isModelReviewAction(action),
-      )
-        ? await reviewToolBatch(
-            {
-              callModel: async (input) => {
-                const output = await callModel(input);
-                if (!(output instanceof Error)) {
-                  recordTokenUsage(output.providerTokenUsage);
-                }
-                return output;
-              },
-              toolDefs,
-              toolExecutor,
-              toolUseApprover,
-            },
-            toolUseParts,
-            decisions,
-          )
-        : undefined;
-      if (modelReview)
-        modelReview.reason = toolExecutor.maskSecrets(modelReview.reason);
+      const modelReview = await reviewToolBatch(
+        {
+          callModel: async (input) => {
+            const output = await callModel(input);
+            if (!(output instanceof Error)) {
+              recordTokenUsage(output.providerTokenUsage);
+            }
+            return output;
+          },
+          toolDefs,
+          toolExecutor,
+          toolUseApprover,
+          isPaused: pauseSignal.isPaused,
+        },
+        toolUseParts,
+        decisions,
+      );
 
       const manualApprovals = decisions.flatMap((decision, index) =>
         decision.action === "ask" ||
@@ -294,19 +288,7 @@ export function createAgentLoop({
             ]
           : [],
       );
-      if (manualApprovals.length > 0) {
-        emitEvent({
-          timestamp: new Date(),
-          type: "tool_use_request",
-          toolUseCount: toolUseParts.length,
-          manualApprovals,
-          ...(modelReview && { modelReview }),
-        });
-        break;
-      }
-
-      // Ctrl-C during model call: skip execution and ask for approval
-      if (pauseSignal.isPaused()) {
+      if (manualApprovals.length > 0 || pauseSignal.isPaused()) {
         pauseSignal.reset();
         emitEvent({
           timestamp: new Date(),

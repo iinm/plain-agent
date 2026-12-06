@@ -9,6 +9,7 @@ import {
   findUnsafeResolvedToolPath,
   findUnsafeToolInput,
 } from "./toolInputValidator.mjs";
+import { readFileToolName } from "./tools/readFile.mjs";
 import { matchValue } from "./utils/matchValue.mjs";
 import { noThrow } from "./utils/noThrow.mjs";
 
@@ -45,10 +46,9 @@ export function createToolUseApprover({
 
   /**
    * @param {MessageContentToolUse} toolUse
-   * @param {{ forModelReview?: boolean }} [options]
    * @returns {Promise<ToolUseCheckResult>}
    */
-  async function isAllowedToolUse(toolUse, { forModelReview = false } = {}) {
+  async function isAllowedToolUse(toolUse) {
     const ruleDecision = decideApprovalRule(toolUse);
     if (ruleDecision?.action === "deny") return ruleDecision;
 
@@ -57,8 +57,8 @@ export function createToolUseApprover({
       return { action: "path_resolution_error", reason: target.message };
     }
 
-    if (ruleDecision?.action === "model_review:auto" && !forModelReview) {
-      const decision = decideAllow(toolUse, { target, consume: true });
+    if (ruleDecision?.action === "model_review:auto") {
+      const decision = decideAllow(toolUse, target, true);
       if (decision.action !== "allow") {
         return {
           ...decision,
@@ -80,11 +80,23 @@ export function createToolUseApprover({
       return ruleDecision;
     }
 
-    return decideAllow(toolUse, {
-      target,
-      consume: !forModelReview,
-      forModelReview,
-    });
+    return decideAllow(toolUse, target, true);
+  }
+
+  /**
+   * @param {MessageContentToolUse} toolUse
+   * @returns {Promise<boolean>}
+   */
+  async function canReadForModelReview(toolUse) {
+    if (
+      toolUse.toolName !== readFileToolName ||
+      typeof toolUse.input?.filePath !== "string" ||
+      decideApprovalRule(toolUse) !== undefined
+    ) {
+      return false;
+    }
+    const target = await noThrow(async () => resolveFileTarget?.(toolUse));
+    return !(target instanceof Error) && !checkAutoApproval(toolUse, target);
   }
 
   /**
@@ -96,7 +108,7 @@ export function createToolUseApprover({
    */
   function canAutoApproveToolUse(toolUse, target) {
     const decision =
-      decideApprovalRule(toolUse) ?? decideAllow(toolUse, { target });
+      decideApprovalRule(toolUse) ?? decideAllow(toolUse, target);
     return decision.action === "allow";
   }
 
@@ -142,10 +154,10 @@ export function createToolUseApprover({
 
   /**
    * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
-   * @param {{ target?: FileTargetPath, consume?: boolean, forModelReview?: boolean }} options
-   * @returns {ToolUseDecision}
+   * @param {FileTargetPath} [target]
+   * @returns {ToolUseDecision | undefined}
    */
-  function decideAllow(toolUse, { target, consume, forModelReview }) {
+  function checkAutoApproval(toolUse, target) {
     const maskedInput = maskApprovalInput(toolUse.toolName, toolUse.input);
     const failure = target
       ? findUnsafeResolvedToolPath(
@@ -177,12 +189,23 @@ export function createToolUseApprover({
     }
 
     const blocker = findAutoApprovalBlocker(toolUse.toolName, maskedInput);
-    if (blocker !== undefined) {
-      return { action: fallbackAction, reason: blocker };
-    }
+    return blocker === undefined
+      ? undefined
+      : { action: fallbackAction, reason: blocker };
+  }
+
+  /**
+   * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
+   * @param {FileTargetPath} [target]
+   * @param {boolean} [consume]
+   * @returns {ToolUseDecision}
+   */
+  function decideAllow(toolUse, target, consume = false) {
+    const blocker = checkAutoApproval(toolUse, target);
+    if (blocker) return blocker;
 
     const nextApprovalCount = state.approvalCount + 1;
-    if (forModelReview || nextApprovalCount <= max) {
+    if (nextApprovalCount <= max) {
       if (consume) state.approvalCount = nextApprovalCount;
       return { action: "allow" };
     }
@@ -209,6 +232,7 @@ export function createToolUseApprover({
   }
   return {
     isAllowedToolUse,
+    canReadForModelReview,
     canAutoApproveToolUse,
     resetApprovalCount,
   };

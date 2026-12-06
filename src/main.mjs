@@ -454,7 +454,7 @@ export async function main(argv = process.argv) {
   const toolByName = new Map(tools.map((tool) => [tool.def.name, tool]));
 
   const toolUseApprover = createToolUseApprover({
-    maxApprovals: appConfig.autoApproval?.maxApprovals || 50,
+    maxApprovals: appConfig.autoApproval?.maxApprovals ?? 50,
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],
     allowedPaths: appConfig.autoApproval?.allowedPaths ?? [],

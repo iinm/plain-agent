@@ -11,7 +11,10 @@ describe("createToolUseApprover", () => {
   it("checks paths and the approval limit before giving model review auto authority", async () => {
     // given:
     const toolApprover = createToolUseApprover({
-      patterns: [{ toolName: "read_file", action: "allow" }],
+      patterns: [
+        { toolName: "read_file", action: "allow" },
+        { toolName: "write_file", action: "allow" },
+      ],
       maxApprovals: 1,
       defaultAction: "model_review:auto",
       maskApprovalInput: (_name, input) => input,
@@ -37,21 +40,24 @@ describe("createToolUseApprover", () => {
     const eligibleCall = { ...call, input: { command: "pwd" } };
     const first = await toolApprover.isAllowedToolUse(eligibleCall);
     const second = await toolApprover.isAllowedToolUse(eligibleCall);
-    const reviewRead = await toolApprover.isAllowedToolUse(read, {
-      forModelReview: true,
+    const reviewRead = await toolApprover.canReadForModelReview(read);
+    const outsideRead = await toolApprover.canReadForModelReview({
+      ...read,
+      input: { filePath: "../outside.txt" },
     });
-    const outsideRead = await toolApprover.isAllowedToolUse(
-      { ...read, input: { filePath: "../outside.txt" } },
-      { forModelReview: true },
-    );
+    const writeAsRead = await toolApprover.canReadForModelReview({
+      ...read,
+      toolName: "write_file",
+    });
 
     // then:
     assert.equal(unsafeDecision.action, "model_review:ask");
     assert.equal(first.action, "model_review:auto");
     assert.equal(second.action, "model_review:ask");
     assert.match(second.reason ?? "", /Auto-approval limit/);
-    assert.equal(reviewRead.action, "allow");
-    assert.equal(outsideRead.action, "model_review:ask");
+    assert.equal(reviewRead, true);
+    assert.equal(outsideRead, false);
+    assert.equal(writeAsRead, false);
   });
 
   it("should approve allowed tool use up to maxAutoApprovals", async () => {

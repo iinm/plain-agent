@@ -263,6 +263,9 @@ export function createToolExecutor(toolByName, options = {}) {
     createErrorResult,
     executeBatch,
     maskSecrets,
+    getSandboxMode: (
+      /** @type {MessageContentToolUse} */ { toolName, input },
+    ) => toolByName.get(toolName)?.getSandboxMode?.(input),
     validateBatch,
   };
 }

@@ -9,6 +9,7 @@ export type Tool = {
     input: Record<string, unknown>,
   ) => Promise<FileTargetPath>;
   validateInput?: (input: Record<string, unknown>) => Error | undefined;
+  getSandboxMode?: SandboxModeProvider["getSandboxMode"];
   maskApprovalInput?: (
     input: Record<string, unknown>,
   ) => Record<string, unknown>;
@@ -139,9 +140,9 @@ export type ToolUseCheckResult =
 export type ToolUseApprover = {
   isAllowedToolUse: (
     toolUse: MessageContentToolUse,
-    /** Review reads must pass the normal rules and use a separate read limit. */
-    options?: { forModelReview?: boolean },
   ) => Promise<ToolUseCheckResult>;
+  /** Check read_file against the configured rules and resolved path. Reviews have their own read limit. */
+  canReadForModelReview: (toolUse: MessageContentToolUse) => Promise<boolean>;
   /** Check whether a tool use would be auto-approved without consuming an approval, using sandbox facts when supplied. */
   canAutoApproveToolUse: (
     toolUse: Pick<MessageContentToolUse, "toolName" | "input">,

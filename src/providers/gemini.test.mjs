@@ -3,6 +3,82 @@ import test from "node:test";
 import { createCacheEnabledGeminiModelCaller } from "./gemini.mjs";
 import { skipRetryDelays } from "./modelCall.test.fixtures.mjs";
 
+test("isolated Gemini requests leave the conversation cache available", async (t) => {
+  // given:
+  const config = { model: "test-model" };
+  const callModel = createCacheEnabledGeminiModelCaller(
+    {
+      name: "gemini",
+      variant: "default",
+      baseURL: "https://example.test",
+      apiKey: "test",
+    },
+    config,
+  );
+  /** @type {string[]} */
+  const cacheRequests = [];
+  /** @type {Record<string, unknown>[]} */
+  const modelRequests = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (
+      /** @type {string} */ url,
+      /** @type {{ body: string }} */ { body },
+    ) => {
+      if (url.endsWith("/cachedContents")) {
+        cacheRequests.push(body);
+        return Response.json({
+          name: "cachedContents/main",
+          expireTime: new Date(Date.now() + 60_000).toISOString(),
+        });
+      }
+      modelRequests.push(JSON.parse(body));
+      const event = {
+        candidates: [{ content: { role: "model", parts: [{ text: "ok" }] } }],
+        usageMetadata: {
+          promptTokenCount: modelRequests.length < 3 ? 5000 : 20,
+        },
+      };
+      return new Response(`data: ${JSON.stringify(event)}\r\n\r\n`);
+    },
+  );
+  /** @type {import("../model").UserMessage} */
+  const initial = { role: "user", content: [{ type: "text", text: "main" }] };
+  const first = await callModel(config, { messages: [initial] });
+  assert.ok(!(first instanceof Error));
+
+  // when: an isolated review runs between requests for the same conversation
+  const review = await callModel(config, {
+    messages: [
+      initial,
+      first.message,
+      {
+        role: "user",
+        content: [{ type: "text", text: "isolated request" }],
+      },
+    ],
+    disableExplicitCaching: true,
+  });
+  const resumed = await callModel(config, {
+    messages: [
+      initial,
+      first.message,
+      {
+        role: "user",
+        content: [{ type: "text", text: "continue main" }],
+      },
+    ],
+  });
+
+  // then:
+  assert.ok(!(review instanceof Error));
+  assert.ok(!(resumed instanceof Error));
+  assert.equal(cacheRequests.length, 1);
+  assert.equal(modelRequests[1].cachedContent, undefined);
+  assert.equal(modelRequests[2].cachedContent, "cachedContents/main");
+});
+
 test("does not replay partial output after a malformed Gemini function call", async (t) => {
   // given: a text fragment followed by a retryable generation error
   const fetchMock = t.mock.method(
