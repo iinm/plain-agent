@@ -758,6 +758,89 @@ describe("createToolUseApprover", () => {
       action: "allow",
     });
   });
+
+  it("should ask with path details when path validation rejects an allowed call", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [
+        {
+          toolName: "exec_command",
+          input: { command: "cat" },
+          action: "allow",
+        },
+      ],
+      defaultAction: "ask",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "cat", args: ["../parent-file"] },
+    };
+
+    // when/then:
+    const decision = await toolApprover.isAllowedToolUse(toolUse);
+    assert.strictEqual(decision.action, "ask");
+    assert.strictEqual(decision.reason, "Path traversal (..)");
+    assert.strictEqual(decision.path?.input, "../parent-file");
+  });
+
+  it("should deny when a pattern action is invalid and defaultAction is deny", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [
+        {
+          toolName: "exec_command",
+          // @ts-expect-error
+          action: "alloww",
+        },
+      ],
+      maxApprovals: 2,
+      defaultAction: "deny",
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "ls" },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "deny",
+    });
+  });
+
+  it("should fall back to ask when a matched pattern has no action and defaultAction is not a known action", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [{ toolName: "exec_command", input: { command: "ls" } }],
+      // @ts-expect-error
+      defaultAction: "denyy",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "ls" },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "ask",
+    });
+  });
 });
 
 /**
