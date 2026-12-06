@@ -523,7 +523,9 @@ export function startInteractiveSession({
           break;
 
         case "token_usage":
-          console.log(formatProviderTokenUsage(event.usage));
+          if (event.source !== "model_review") {
+            console.log(formatProviderTokenUsage(event.usage));
+          }
           break;
 
         case "error":

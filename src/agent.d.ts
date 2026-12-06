@@ -73,7 +73,8 @@ export type AgentEvent = { timestamp: Date } & (
   | { type: "model_review"; modelReview: ModelReviewResult }
   | { type: "turn_end" }
   | { type: "session_end"; cost: CostSummary }
-  | { type: "token_usage"; usage: ProviderTokenUsage }
+  /** `source` identifies the call that produced the usage; omitted for the main model. */
+  | { type: "token_usage"; usage: ProviderTokenUsage; source?: "model_review" }
   | {
       type: "subagent_switched";
       subagent: {

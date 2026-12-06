@@ -63,9 +63,19 @@ export function createAgentLoop({
     turnsAfterBudgetSoftLimitPrompt: -1,
   };
 
-  /** @param {ProviderTokenUsage | undefined} usage */
-  function recordTokenUsage(usage) {
-    if (usage) emitEvent({ timestamp: new Date(), type: "token_usage", usage });
+  /**
+   * @param {ProviderTokenUsage | undefined} usage
+   * @param {"model_review"} [source]
+   */
+  function recordTokenUsage(usage, source) {
+    if (usage) {
+      emitEvent({
+        timestamp: new Date(),
+        type: "token_usage",
+        usage,
+        ...(source && { source }),
+      });
+    }
   }
 
   /**
@@ -218,7 +228,7 @@ export function createAgentLoop({
         callModel: async (input) => {
           const output = await reviewCallModel(input);
           if (!(output instanceof Error)) {
-            recordTokenUsage(output.providerTokenUsage);
+            recordTokenUsage(output.providerTokenUsage, "model_review");
           }
           return output;
         },
