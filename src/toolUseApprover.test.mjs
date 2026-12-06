@@ -258,6 +258,30 @@ describe("createToolUseApprover", () => {
     });
   });
 
+  it("should fall back to ask when defaultAction is invalid (typo)", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [],
+      // @ts-expect-error
+      defaultAction: "denyy",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "ls" },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "ask",
+    });
+  });
+
   it("should return the reason from a matching ask rule", async () => {
     // given:
     const toolApprover = createToolUseApprover({
