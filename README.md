@@ -86,7 +86,7 @@ Configure what the agent can do automatically using a small DSL with regex match
 ```js
 {
   "autoApproval": {
-    // What to do when no pattern matches: ask or deny
+    // What to do when no pattern matches
     "defaultAction": "ask",
 
     // Patterns are evaluated top-to-bottom; first match wins
@@ -126,9 +126,36 @@ Configure what the agent can do automatically using a small DSL with regex match
 }
 ```
 
+Use `"model_review:ask"` or `"model_review:auto"` as a pattern action or as
+`defaultAction`. Rules run first. If a call requires model review, the reviewer
+receives the inputs and rule decisions for the whole batch in execution order.
+The reviewer uses the session's model and can inspect scripts with `read_file`
+under the same sandbox and file-access rules. A script must be eligible for
+rule-based automatic reads for the reviewer to open it.
+
+- `model_review:ask` shows the reviewer's assessment of irreversible side
+  effects in the approval prompt and waits for the user's decision.
+- `model_review:auto` permits automatic execution when the reviewer returns
+  `safe` and the existing auto-approval checks pass. An unsafe or unverified
+  result requires manual approval. Any existing denial still blocks the batch.
+
+For example, this pattern asks the model to inspect shell scripts and provide
+an approval hint.
+
+```json
+{
+  "toolName": "exec_command",
+  "input": { "command": "sh" },
+  "action": "model_review:ask"
+}
+```
+
+In batch mode, a model review that requires manual approval is emitted in the
+JSONL `tool_use_request` event, and the pending calls remain unexecuted.
+
 ### Path Validation
 
-String values in tool inputs are treated as file paths and validated against these rules. This takes precedence over `autoApproval`: even if a pattern marks an action as `allow`, a validation failure falls back to `defaultAction`.
+String values in tool inputs are treated as file paths and validated against these rules. Validation failures can require manual approval or deny the call. Model review can provide an approval hint for a failed check.
 
 - The path must be under the working directory or a path listed in `autoApproval.allowedPaths`
 - No directory traversal (`..` is not allowed)
@@ -564,7 +591,7 @@ Files are loaded in the following order. Settings in later files override earlie
     // Allow access to git-unmanaged files (default: false).
     // ⚠️ Changes to git-unmanaged files are hard to detect (e.g., node_modules). Sandbox is recommended.
     "allowGitUnmanagedFiles": false,
-    // Default action when no patterns match. Can be "ask" (prompt user) or "deny" (block action).
+    // Default action when no patterns match. Supports "ask", "deny", and both model review modes.
     "defaultAction": "ask",
     // Maximum number of automatic approvals.
     "maxApprovals": 50,
@@ -635,8 +662,8 @@ Files are loaded in the following order. Settings in later files override earlie
       "apiKey": "<GEMINI_API_KEY>",
       "model": "gemini-3.8-flash",
 
-      // Hosts eligible for auto-approval. A fetch to any other host falls back
-      // to autoApproval.defaultAction (ask or deny). Omitted: none auto-approved;
+      // Hosts eligible for auto-approval. Other hosts require manual approval
+      // or are denied, depending on autoApproval.defaultAction. Omitted: none auto-approved;
       // ["*"]: no restriction. Only the initial URL's host is checked, not redirect targets.
       // "example.com" matches only that domain; "*.example.com" matches subdomains.
       "allowedDomains": ["example.com", "*.wikipedia.org"]

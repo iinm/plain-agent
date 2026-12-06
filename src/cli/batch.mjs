@@ -47,7 +47,10 @@ export async function startBatchSession({
   for await (const event of agent.start()) {
     await persistSessionEvent(sessionId, event);
 
-    if (BATCH_OUTPUT_EVENT_TYPES.has(event.type)) {
+    if (
+      BATCH_OUTPUT_EVENT_TYPES.has(event.type) ||
+      (event.type === "tool_use_request" && event.modelReview)
+    ) {
       outputEvent(event);
     }
 

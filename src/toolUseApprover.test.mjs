@@ -8,6 +8,52 @@ import { describe, it } from "node:test";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 
 describe("createToolUseApprover", () => {
+  it("checks paths and the approval limit before giving model review auto authority", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [{ toolName: "read_file", action: "allow" }],
+      maxApprovals: 1,
+      defaultAction: "model_review:auto",
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    /** @type {MessageContentToolUse} */
+    const call = {
+      type: "tool_use",
+      toolUseId: "command",
+      toolName: "exec_command",
+      input: { command: "cat", args: ["../outside.txt"] },
+    };
+    /** @type {MessageContentToolUse} */
+    const read = {
+      type: "tool_use",
+      toolUseId: "read",
+      toolName: "read_file",
+      input: { filePath: "script.sh" },
+    };
+
+    // when:
+    const unsafeDecision = await toolApprover.isAllowedToolUse(call);
+    const eligibleCall = { ...call, input: { command: "pwd" } };
+    const first = await toolApprover.isAllowedToolUse(eligibleCall);
+    const second = await toolApprover.isAllowedToolUse(eligibleCall);
+    const reviewRead = await toolApprover.isAllowedToolUse(read, {
+      forModelReview: true,
+    });
+    const outsideRead = await toolApprover.isAllowedToolUse(
+      { ...read, input: { filePath: "../outside.txt" } },
+      { forModelReview: true },
+    );
+
+    // then:
+    assert.equal(unsafeDecision.action, "model_review:ask");
+    assert.equal(first.action, "model_review:auto");
+    assert.equal(second.action, "model_review:ask");
+    assert.match(second.reason ?? "", /Auto-approval limit/);
+    assert.equal(reviewRead.action, "allow");
+    assert.equal(outsideRead.action, "model_review:ask");
+  });
+
   it("should approve allowed tool use up to maxAutoApprovals", async () => {
     // given:
     const toolApprover = createToolUseApprover({

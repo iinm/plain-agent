@@ -262,6 +262,7 @@ export function createToolExecutor(toolByName, options = {}) {
   return {
     createErrorResult,
     executeBatch,
+    maskSecrets,
     validateBatch,
   };
 }

@@ -461,7 +461,7 @@ export function startInteractiveSession({
           }
 
           state.awaitingToolApproval = true;
-          const { manualApprovals, toolUseCount } = event;
+          const { manualApprovals, modelReview, toolUseCount } = event;
           const hasMixedApprovals =
             manualApprovals.length > 0 && manualApprovals.length < toolUseCount;
           const approvalsToExplain = hasMixedApprovals
@@ -496,6 +496,12 @@ export function startInteractiveSession({
                 console.log(`  Resolved: ${resolved}`);
               }
             }
+          }
+          if (modelReview) {
+            const verdict =
+              modelReview.verdict === "safe" ? "safe" : "needs approval";
+            console.log(`\n${styleText("bold", `Model review (${verdict})`)}`);
+            console.log(escapeTerminalControls(modelReview.reason));
           }
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";
           cli.setPrompt(

@@ -27,6 +27,13 @@ export function createToolUseApprover({
   resolveFileTarget,
   shouldSkipPathValidation = () => false,
 }) {
+  const unmatchedAction =
+    defaultAction === "deny" || isModelReviewAction(defaultAction)
+      ? defaultAction
+      : "ask";
+  const fallbackAction = isModelReviewAction(unmatchedAction)
+    ? "model_review:ask"
+    : unmatchedAction;
   const state = {
     approvalCount: 0,
   };
@@ -38,15 +45,26 @@ export function createToolUseApprover({
 
   /**
    * @param {MessageContentToolUse} toolUse
+   * @param {{ forModelReview?: boolean }} [options]
    * @returns {Promise<ToolUseCheckResult>}
    */
-  async function isAllowedToolUse(toolUse) {
+  async function isAllowedToolUse(toolUse, { forModelReview = false } = {}) {
     const ruleDecision = decideApprovalRule(toolUse);
     if (ruleDecision?.action === "deny") return ruleDecision;
 
     const target = await noThrow(async () => resolveFileTarget?.(toolUse));
     if (target instanceof Error) {
       return { action: "path_resolution_error", reason: target.message };
+    }
+
+    if (ruleDecision?.action === "model_review:auto" && !forModelReview) {
+      const decision = decideAllow(toolUse, { target, consume: true });
+      if (decision.action !== "allow") {
+        return {
+          ...decision,
+          action: decision.action === "deny" ? "deny" : "model_review:ask",
+        };
+      }
     }
 
     if (ruleDecision) {
@@ -62,7 +80,11 @@ export function createToolUseApprover({
       return ruleDecision;
     }
 
-    return decideAllow(toolUse, true, target);
+    return decideAllow(toolUse, {
+      target,
+      consume: !forModelReview,
+      forModelReview,
+    });
   }
 
   /**
@@ -74,13 +96,12 @@ export function createToolUseApprover({
    */
   function canAutoApproveToolUse(toolUse, target) {
     const decision =
-      decideApprovalRule(toolUse) ?? decideAllow(toolUse, false, target);
+      decideApprovalRule(toolUse) ?? decideAllow(toolUse, { target });
     return decision.action === "allow";
   }
 
   /**
-   * Return a final decision for denied, unmatched or manual rules. A matching
-   * allow rule still requires validation and an available approval.
+   * Match the first rule. Automatic actions are validated separately.
    * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
    * @returns {ToolUseDecision | undefined}
    */
@@ -90,15 +111,18 @@ export function createToolUseApprover({
         continue;
       }
 
-      const action = pattern.action ?? defaultAction;
+      const action = pattern.action ?? unmatchedAction;
 
-      if (!["allow", "deny", "ask"].includes(action)) {
-        return defaultAction === "ask"
+      if (
+        !["allow", "deny", "ask"].includes(action) &&
+        !isModelReviewAction(action)
+      ) {
+        return fallbackAction === "ask"
           ? {
               action: "ask",
               reason: "Invalid approval rule action (default: ask)",
             }
-          : { action: defaultAction };
+          : { action: fallbackAction };
       }
 
       if (action === "deny") {
@@ -113,21 +137,20 @@ export function createToolUseApprover({
       return pattern.reason ? { action, reason: pattern.reason } : { action };
     }
 
-    return { action: defaultAction };
+    return { action: unmatchedAction };
   }
 
   /**
    * @param {Pick<MessageContentToolUse, "toolName" | "input">} toolUse
-   * @param {boolean} consumeApproval
-   * @param {FileTargetPath} [fileTarget]
+   * @param {{ target?: FileTargetPath, consume?: boolean, forModelReview?: boolean }} options
    * @returns {ToolUseDecision}
    */
-  function decideAllow(toolUse, consumeApproval, fileTarget) {
+  function decideAllow(toolUse, { target, consume, forModelReview }) {
     const maskedInput = maskApprovalInput(toolUse.toolName, toolUse.input);
-    const failure = fileTarget
+    const failure = target
       ? findUnsafeResolvedToolPath(
-          fileTarget.inputPath,
-          fileTarget,
+          target.inputPath,
+          target,
           allowedPaths,
           allowGitUnmanagedFiles,
         )
@@ -139,28 +162,32 @@ export function createToolUseApprover({
             allowGitUnmanagedFiles,
           );
     if (failure !== undefined) {
-      if (defaultAction === "ask") {
-        return { action: "ask", reason: failure.reason, path: failure.path };
+      if (fallbackAction !== "deny") {
+        return {
+          action: fallbackAction,
+          reason: failure.reason,
+          path: failure.path,
+        };
       }
       const reason = `Path validation failed: ${failure.reason}`;
       return {
-        action: defaultAction,
+        action: "deny",
         reason: failure.path ? `${reason}: ${failure.path.input}` : reason,
       };
     }
 
     const blocker = findAutoApprovalBlocker(toolUse.toolName, maskedInput);
     if (blocker !== undefined) {
-      return { action: defaultAction, reason: blocker };
+      return { action: fallbackAction, reason: blocker };
     }
 
     const nextApprovalCount = state.approvalCount + 1;
-    if (nextApprovalCount <= max) {
-      if (consumeApproval) state.approvalCount = nextApprovalCount;
+    if (forModelReview || nextApprovalCount <= max) {
+      if (consume) state.approvalCount = nextApprovalCount;
       return { action: "allow" };
     }
     return {
-      action: defaultAction,
+      action: fallbackAction,
       reason: `Auto-approval limit exceeded (${max})`,
     };
   }
@@ -185,4 +212,9 @@ export function createToolUseApprover({
     canAutoApproveToolUse,
     resetApprovalCount,
   };
+}
+
+/** @param {unknown} action */
+export function isModelReviewAction(action) {
+  return action === "model_review:auto" || action === "model_review:ask";
 }

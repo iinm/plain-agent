@@ -8,6 +8,7 @@ import type {
   PartialMessageContent,
   ProviderTokenUsage,
 } from "./model";
+import type { ModelReviewResult } from "./modelReview.mjs";
 import type { SessionState } from "./sessionStore.mjs";
 import type { ApprovalPath, Tool, ToolUseApprover } from "./tool";
 
@@ -66,6 +67,7 @@ export type AgentEvent = { timestamp: Date } & (
   | {
       type: "tool_use_request";
       toolUseCount: number;
+      modelReview?: ModelReviewResult;
       manualApprovals: {
         callNumber: number;
         toolName: string;

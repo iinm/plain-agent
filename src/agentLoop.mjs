@@ -9,8 +9,10 @@
  */
 
 import { styleText } from "node:util";
+import { reviewToolBatch } from "./modelReview.mjs";
 import { buildCompactPrompt } from "./prompt.mjs";
 import { compactContextToolName } from "./tools/compactContext.mjs";
+import { isModelReviewAction } from "./toolUseApprover.mjs";
 
 /**
  * @typedef {Object} PauseSignal
@@ -59,6 +61,11 @@ export function createAgentLoop({
     turns: 0,
     turnsAfterBudgetSoftLimitPrompt: -1,
   };
+
+  /** @param {ProviderTokenUsage | undefined} usage */
+  function recordTokenUsage(usage) {
+    if (usage) emitEvent({ timestamp: new Date(), type: "token_usage", usage });
+  }
 
   /**
    * Reset per-turn signals, apply a state mutation, then run the turn loop.
@@ -161,13 +168,7 @@ export function createAgentLoop({
 
       const { message: assistantMessage, providerTokenUsage } = modelOutput;
       stateManager.appendMessages([assistantMessage]);
-      if (providerTokenUsage) {
-        emitEvent({
-          timestamp: new Date(),
-          type: "token_usage",
-          usage: providerTokenUsage,
-        });
-      }
+      recordTokenUsage(providerTokenUsage);
 
       // Gemini may stop with "thinking" -> continue
       const lastContent = assistantMessage.content.at(-1);
@@ -255,8 +256,34 @@ export function createAgentLoop({
         continue;
       }
 
+      const modelReview = decisions.some(({ action }) =>
+        isModelReviewAction(action),
+      )
+        ? await reviewToolBatch(
+            {
+              callModel: async (input) => {
+                const output = await callModel(input);
+                if (!(output instanceof Error)) {
+                  recordTokenUsage(output.providerTokenUsage);
+                }
+                return output;
+              },
+              toolDefs,
+              toolExecutor,
+              toolUseApprover,
+            },
+            toolUseParts,
+            decisions,
+          )
+        : undefined;
+      if (modelReview)
+        modelReview.reason = toolExecutor.maskSecrets(modelReview.reason);
+
       const manualApprovals = decisions.flatMap((decision, index) =>
-        decision.action === "ask"
+        decision.action === "ask" ||
+        decision.action === "model_review:ask" ||
+        (decision.action === "model_review:auto" &&
+          modelReview?.verdict !== "safe")
           ? [
               {
                 callNumber: index + 1,
@@ -273,6 +300,7 @@ export function createAgentLoop({
           type: "tool_use_request",
           toolUseCount: toolUseParts.length,
           manualApprovals,
+          ...(modelReview && { modelReview }),
         });
         break;
       }
@@ -285,6 +313,7 @@ export function createAgentLoop({
           type: "tool_use_request",
           toolUseCount: toolUseParts.length,
           manualApprovals,
+          ...(modelReview && { modelReview }),
         });
         break;
       }
