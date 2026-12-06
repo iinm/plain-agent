@@ -1,6 +1,6 @@
 /**
  * @import { CallModel, MessageContentToolUse } from "./model"
- * @import { Tool, ToolUseCheckResult } from "./tool"
+ * @import { Tool, ToolUseDecision } from "./tool"
  */
 
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ const command = {
   toolUseId: "run",
   input: { command: "sh", args: ["script.sh"] },
 };
-/** @type {ToolUseCheckResult[]} */
+/** @type {ToolUseDecision[]} */
 const decisions = [{ action: "model_review:auto" }];
 
 for (const scenario of ["read failed", "file changed", "different sandbox"]) {
@@ -25,7 +25,7 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
     // given:
     let modelCalls = 0;
     let fileReads = 0;
-    const { readTool, execTool, toolExecutor, toolUseApprover } = reviewTools();
+    const { readTool, execTool, reviewContext } = reviewTools();
     readTool.impl = async () => {
       fileReads++;
       return scenario === "read failed"
@@ -62,15 +62,14 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
       {
         callModel,
         toolDefs: [readTool.def],
-        toolExecutor,
-        toolUseApprover,
+        ...reviewContext,
       },
       [command],
       decisions,
     );
 
     // then:
-    assert.equal(review?.verdict, "needs_approval");
+    assert.equal(review.verdict, "needs_approval");
     if (scenario === "read failed") {
       assert.match(review.reason, /could not read "script.sh"/);
       assert.equal(modelCalls, 1);
@@ -86,7 +85,7 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
 test("masks the full approval hint before limiting its length", async () => {
   // given:
   const secret = "sentinel-secret";
-  const { execTool, toolExecutor, toolUseApprover } = reviewTools();
+  const { execTool, reviewContext } = reviewTools();
   execTool.maskSecrets = createSecretMasker({ token: secret });
 
   // when:
@@ -94,15 +93,14 @@ test("masks the full approval hint before limiting its length", async () => {
     {
       callModel: async () => verdict(`${"a".repeat(1995)}${secret} more text`),
       toolDefs: [],
-      toolExecutor,
-      toolUseApprover,
+      ...reviewContext,
     },
     [command],
     decisions,
   );
 
   // then:
-  assert.equal(review?.verdict, "safe");
+  assert.equal(review.verdict, "safe");
   assert.equal(review.reason.length, 2000);
   assert.match(review.reason, /\*\*\* m$/);
   assert.doesNotMatch(review.reason, /senti/);
@@ -111,21 +109,21 @@ test("masks the full approval hint before limiting its length", async () => {
 test("keeps configured secrets in the proposal out of the review request", async (t) => {
   // given:
   const secret = 'sentinel-"secret"';
-  const { execTool, toolExecutor, toolUseApprover } = reviewTools();
+  const { execTool, reviewContext } = reviewTools();
   execTool.maskSecrets = createSecretMasker({ token: secret });
   const callModel = t.mock.fn(async () => verdict("Looks safe."));
   const call = { ...command, input: { command: "printf", args: [secret] } };
 
   // when:
   const review = await reviewToolBatch(
-    { callModel, toolDefs: [execTool.def], toolExecutor, toolUseApprover },
+    { ...reviewContext, callModel, toolDefs: [execTool.def] },
     [call],
     decisions,
   );
 
   // then:
   assert.equal(callModel.mock.callCount(), 0);
-  assert.equal(review?.verdict, "needs_approval");
+  assert.equal(review.verdict, "needs_approval");
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
 });
@@ -133,7 +131,7 @@ test("keeps configured secrets in the proposal out of the review request", async
 test("requires manual approval when a review read contains a configured secret", async (t) => {
   // given:
   const secret = "sentinel-secret";
-  const { execTool, readTool, toolExecutor, toolUseApprover } = reviewTools();
+  const { execTool, readTool, reviewContext } = reviewTools();
   execTool.maskSecrets = createSecretMasker({ token: secret });
   readTool.impl = async () => `text with ${secret}`;
   const callModel = t.mock.fn(
@@ -155,14 +153,14 @@ test("requires manual approval when a review read contains a configured secret",
 
   // when:
   const review = await reviewToolBatch(
-    { callModel, toolDefs: [readTool.def], toolExecutor, toolUseApprover },
+    { ...reviewContext, callModel, toolDefs: [readTool.def] },
     [command],
     decisions,
   );
 
   // then:
   assert.equal(callModel.mock.callCount(), 1);
-  assert.equal(review?.verdict, "needs_approval");
+  assert.equal(review.verdict, "needs_approval");
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
 });
@@ -170,7 +168,7 @@ test("requires manual approval when a review read contains a configured secret",
 test("returns manual approval on pause without waiting for a verdict", async () => {
   // given:
   const pause = new AbortController();
-  const { toolExecutor, toolUseApprover } = reviewTools();
+  const { reviewContext } = reviewTools();
   /** @type {PromiseWithResolvers<import("./model").ModelOutput>} */
   const response = Promise.withResolvers();
   /** @type {AbortSignal | undefined} */
@@ -186,8 +184,7 @@ test("returns manual approval on pause without waiting for a verdict", async () 
     {
       callModel,
       toolDefs: [],
-      toolExecutor,
-      toolUseApprover,
+      ...reviewContext,
       pauseSignal: pause.signal,
     },
     [command],
@@ -221,19 +218,22 @@ function reviewTools() {
   return {
     readTool,
     execTool,
-    toolExecutor: createToolExecutor(
-      new Map([
-        [readTool.def.name, readTool],
-        [execTool.def.name, execTool],
-      ]),
-    ),
-    toolUseApprover: createToolUseApprover({
-      patterns: [{ toolName: "read_file", action: "allow" }],
-      defaultAction: "ask",
-      maxApprovals: 1,
-      allowGitUnmanagedFiles: true,
-      maskApprovalInput: (_name, input) => input,
-    }),
+    reviewContext: {
+      verifyFileReads: true,
+      toolExecutor: createToolExecutor(
+        new Map([
+          [readTool.def.name, readTool],
+          [execTool.def.name, execTool],
+        ]),
+      ),
+      canReadForModelReview: createToolUseApprover({
+        patterns: [{ toolName: "read_file", action: "allow" }],
+        defaultAction: "ask",
+        maxApprovals: 1,
+        allowGitUnmanagedFiles: true,
+        maskApprovalInput: (_name, input) => input,
+      }).canReadForModelReview,
+    },
   };
 }
 

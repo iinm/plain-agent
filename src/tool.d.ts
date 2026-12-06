@@ -1,5 +1,6 @@
 import type { FileAccess, FileTargetPath } from "./fileAccess.mjs";
-import type { MessageContentToolUse } from "./model";
+import type { MessageContentToolResult, MessageContentToolUse } from "./model";
+import type { ModelReviewResult, ReviewContext } from "./modelReview.mjs";
 
 export type Tool = {
   def: ToolDefinition;
@@ -137,7 +138,33 @@ export type ToolUseCheckResult =
   | ToolUseDecision
   | { action: "path_resolution_error"; reason: string };
 
+export type ManualToolApproval = {
+  callNumber: number;
+  toolName: string;
+  reason?: string;
+  path?: ApprovalPath;
+};
+
+export type ToolBatchApproval =
+  | { action: "allow" }
+  | { action: "deny"; toolResults: MessageContentToolResult[] }
+  | {
+      action: "ask";
+      manualApprovals: ManualToolApproval[];
+      modelReview?: ModelReviewResult;
+    };
+
+export type ToolBatchApprovalContext = Omit<
+  ReviewContext,
+  "canReadForModelReview" | "verifyFileReads"
+>;
+
 export type ToolUseApprover = {
+  /** Decide whether an already validated batch can run automatically. */
+  approveBatch: (
+    toolUses: MessageContentToolUse[],
+    context: ToolBatchApprovalContext,
+  ) => Promise<ToolBatchApproval>;
   isAllowedToolUse: (
     toolUse: MessageContentToolUse,
   ) => Promise<ToolUseCheckResult>;

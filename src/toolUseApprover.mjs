@@ -1,10 +1,11 @@
 /**
- * @import { ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
+ * @import { ToolBatchApproval, ToolBatchApprovalContext, ToolUseApprover, ToolUseApproverConfig, ToolUseCheckResult, ToolUseDecision, ToolUsePattern } from './tool'
  * @import { FileTargetPath } from "./fileAccess.mjs"
  * @import { MessageContentToolUse } from './model'
  */
 
 import path from "node:path";
+import { reviewToolBatch } from "./modelReview.mjs";
 import {
   findUnsafeResolvedToolPath,
   findUnsafeToolInput,
@@ -38,6 +39,76 @@ export function createToolUseApprover({
   const state = {
     approvalCount: 0,
   };
+
+  /**
+   * @param {MessageContentToolUse[]} toolUses
+   * @param {ToolBatchApprovalContext} context
+   * @returns {Promise<ToolBatchApproval>}
+   */
+  async function approveBatch(toolUses, context) {
+    /** @type {ToolUseDecision[]} */
+    const decisions = [];
+    for (const [index, toolUse] of toolUses.entries()) {
+      const decision = await isAllowedToolUse(toolUse);
+      if (
+        decision.action === "deny" ||
+        decision.action === "path_resolution_error"
+      ) {
+        const pathError = decision.action === "path_resolution_error";
+        const failure = pathError
+          ? `Could not resolve file path: ${decision.reason}`
+          : `Tool call rejected. ${decision.reason || ""}`.trim();
+        const skipped = pathError
+          ? "Skipped because a file path could not be resolved for another tool call in the same batch."
+          : "Tool call skipped because another call in the batch was denied";
+        return {
+          action: "deny",
+          toolResults: toolUses.map((call, callIndex) =>
+            context.toolExecutor.createErrorResult(
+              call,
+              callIndex === index ? failure : skipped,
+            ),
+          ),
+        };
+      }
+      decisions.push(decision);
+    }
+
+    const modelReview = decisions.some(({ action }) =>
+      isModelReviewAction(action),
+    )
+      ? await reviewToolBatch(
+          {
+            ...context,
+            canReadForModelReview,
+            verifyFileReads: decisions.some(
+              ({ action }) => action === "model_review:auto",
+            ),
+          },
+          toolUses,
+          decisions,
+        )
+      : undefined;
+    const manualApprovals = decisions.flatMap(
+      ({ action, reason, path }, index) =>
+        action === "ask" ||
+        action === "model_review:ask" ||
+        (action === "model_review:auto" && modelReview?.verdict !== "safe")
+          ? [
+              {
+                callNumber: index + 1,
+                toolName: toolUses[index].toolName,
+                reason,
+                path,
+              },
+            ]
+          : [],
+    );
+    if (manualApprovals.length > 0 || context.pauseSignal?.aborted) {
+      return { action: "ask", manualApprovals, modelReview };
+    }
+    return { action: "allow" };
+  }
 
   /** @returns {void} */
   function resetApprovalCount() {
@@ -231,6 +302,7 @@ export function createToolUseApprover({
     );
   }
   return {
+    approveBatch,
     isAllowedToolUse,
     canReadForModelReview,
     canAutoApproveToolUse,
@@ -239,6 +311,6 @@ export function createToolUseApprover({
 }
 
 /** @param {unknown} action */
-export function isModelReviewAction(action) {
+function isModelReviewAction(action) {
   return action === "model_review:auto" || action === "model_review:ask";
 }

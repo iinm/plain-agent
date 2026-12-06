@@ -1,11 +1,10 @@
 /**
  * @import { CallModel, Message, MessageContentToolResult, MessageContentToolUse } from "./model"
- * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
+ * @import { ToolDefinition, ToolUseDecision } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs"
  */
 
 import { readFileToolName } from "./tools/readFile.mjs";
-import { isModelReviewAction } from "./toolUseApprover.mjs";
 import { noThrow, noThrowSync } from "./utils/noThrow.mjs";
 
 const MAX_REVIEW_READS = 12;
@@ -32,22 +31,20 @@ Return only a JSON object with "verdict" ("safe" or "needs_approval") and "reaso
  * @property {CallModel} callModel
  * @property {ToolDefinition[]} toolDefs
  * @property {ToolExecutor} toolExecutor
- * @property {ToolUseApprover} toolUseApprover
+ * @property {(read: MessageContentToolUse) => Promise<boolean>} canReadForModelReview
+ * @property {boolean} verifyFileReads - Recheck evidence before automatic execution
  * @property {AbortSignal} [pauseSignal]
  */
 
 /**
- * Run model review when requested by any rule in the batch. Read failures and
- * unusable verdicts leave the batch pending for manual approval.
+ * Assess a batch requested for model review. Read failures and unusable
+ * verdicts require manual approval.
  * @param {ReviewContext} context
  * @param {MessageContentToolUse[]} toolUses
- * @param {ToolUseCheckResult[]} decisions
- * @returns {Promise<ModelReviewResult | undefined>}
+ * @param {ToolUseDecision[]} decisions
+ * @returns {Promise<ModelReviewResult>}
  */
 export async function reviewToolBatch(context, toolUses, decisions) {
-  if (!decisions.some(({ action }) => isModelReviewAction(action))) {
-    return undefined;
-  }
   const review = await runReview(context, toolUses, decisions);
   return {
     ...review,
@@ -58,7 +55,7 @@ export async function reviewToolBatch(context, toolUses, decisions) {
 /**
  * @param {ReviewContext} context
  * @param {MessageContentToolUse[]} toolUses
- * @param {ToolUseCheckResult[]} decisions
+ * @param {ToolUseDecision[]} decisions
  * @returns {Promise<ModelReviewResult>}
  */
 async function runReview(context, toolUses, decisions) {
@@ -96,7 +93,7 @@ async function runReview(context, toolUses, decisions) {
 /**
  * @param {ReviewContext} context
  * @param {MessageContentToolUse[]} toolUses
- * @param {ToolUseCheckResult[]} decisions
+ * @param {ToolUseDecision[]} decisions
  * @param {AbortSignal} signal
  * @returns {Promise<ModelReviewResult>}
  */
@@ -169,7 +166,7 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
           `Call #${differentFileAccess.callNumber} uses ${differentFileAccess.fileAccess} file access. The reviewer could not verify that environment.`,
         );
       }
-      if (decisions.some(({ action }) => action === "model_review:auto")) {
+      if (context.verifyFileReads) {
         for (const { read, result } of inspectedFiles) {
           // The resolver caches by input object identity. Copy the input to
           // resolve the path again in case its target changed during the review.
@@ -218,9 +215,13 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
  * @param {AbortSignal} signal
  * @returns {Promise<MessageContentToolResult | Error>}
  */
-async function readReviewFile({ toolUseApprover, toolExecutor }, read, signal) {
+async function readReviewFile(
+  { canReadForModelReview, toolExecutor },
+  read,
+  signal,
+) {
   signal.throwIfAborted();
-  if (!(await toolUseApprover.canReadForModelReview(read))) {
+  if (!(await canReadForModelReview(read))) {
     return new Error(
       "The review requested a file read that is not permitted by the auto-approval rules.",
     );

@@ -5,9 +5,57 @@
 import assert from "node:assert";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { createToolExecutor } from "./toolExecutor.mjs";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 
 describe("createToolUseApprover", () => {
+  it("rejects a batch before reviewing it when a later call is denied", async (t) => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [
+        { toolName: "write_file", action: "deny", reason: "Writes disabled" },
+      ],
+      defaultAction: "model_review:auto",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+    /** @type {MessageContentToolUse[]} */
+    const calls = [
+      { type: "tool_use", toolUseId: "read", toolName: "read_file", input: {} },
+      {
+        type: "tool_use",
+        toolUseId: "write",
+        toolName: "write_file",
+        input: {},
+      },
+    ];
+    const callModel = t.mock.fn(async () => new Error("Unexpected review"));
+    const toolExecutor = createToolExecutor(new Map());
+
+    // when:
+    const approval = await approver.approveBatch(calls, {
+      callModel,
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(callModel.mock.callCount(), 0);
+    assert.deepEqual(approval, {
+      action: "deny",
+      toolResults: [
+        toolExecutor.createErrorResult(
+          calls[0],
+          "Tool call skipped because another call in the batch was denied",
+        ),
+        toolExecutor.createErrorResult(
+          calls[1],
+          "Tool call rejected. Writes disabled",
+        ),
+      ],
+    });
+  });
+
   it("checks paths and the approval limit before giving model review auto authority", async () => {
     // given:
     const toolApprover = createToolUseApprover({

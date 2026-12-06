@@ -2,14 +2,13 @@
  * @import { AgentEventSink, AgentBudgetConfig, ToolApprovalDecision } from "./agent"
  * @import { StateManager } from "./agentState.mjs"
  * @import { CallModel, MessageContentText, MessageContentImage, MessageContentToolResult, PartialMessageContent, MessageContentToolUse, ProviderTokenUsage } from "./model"
- * @import { ToolDefinition, ToolUseApprover, ToolUseCheckResult } from "./tool"
+ * @import { ToolDefinition, ToolUseApprover } from "./tool"
  * @import { ToolExecutor } from "./toolExecutor.mjs";
  * @import { SubagentManager } from "./subagent.mjs"
  * @import { CompactContextInput } from "./tools/compactContext"
  */
 
 import { styleText } from "node:util";
-import { reviewToolBatch } from "./modelReview.mjs";
 import { buildCompactPrompt } from "./prompt.mjs";
 import { compactContextToolName } from "./tools/compactContext.mjs";
 
@@ -215,90 +214,32 @@ export function createAgentLoop({
         continue;
       }
 
-      // Consume auto-approvals in request order, including sandbox checks.
-      /** @type {ToolUseCheckResult[]} */
-      const decisions = [];
-      /** @type {"deny" | "path_resolution_error" | undefined} */
-      let blockedBy;
-      for (const toolUse of toolUseParts) {
-        const decision = await toolUseApprover.isAllowedToolUse(toolUse);
-        decisions.push(decision);
-        if (
-          decision.action === "deny" ||
-          decision.action === "path_resolution_error"
-        ) {
-          blockedBy = decision.action;
-          break;
-        }
-      }
-
-      if (blockedBy) {
-        const skippedMessage =
-          blockedBy === "path_resolution_error"
-            ? "Skipped because a file path could not be resolved for another tool call in the same batch."
-            : "Tool call skipped because another call in the batch was denied";
-        const toolResults = toolUseParts.map((toolUse, index) => {
-          const decision = decisions.at(index);
-          if (decision?.action === "path_resolution_error") {
-            return toolExecutor.createErrorResult(
-              toolUse,
-              `Could not resolve file path: ${decision.reason}`,
-            );
+      const approval = await toolUseApprover.approveBatch(toolUseParts, {
+        callModel: async (input) => {
+          const output = await reviewCallModel(input);
+          if (!(output instanceof Error)) {
+            recordTokenUsage(output.providerTokenUsage);
           }
-          if (decision?.action === "deny") {
-            return toolExecutor.createErrorResult(
-              toolUse,
-              `Tool call rejected. ${decision.reason || ""}`.trim(),
-            );
-          }
-
-          return toolExecutor.createErrorResult(toolUse, skippedMessage);
-        });
-        stateManager.appendMessages([{ role: "user", content: toolResults }]);
+          return output;
+        },
+        toolDefs,
+        toolExecutor,
+        pauseSignal: pauseSignal.signal,
+      });
+      if (approval.action === "deny") {
+        stateManager.appendMessages([
+          { role: "user", content: approval.toolResults },
+        ]);
         continue;
       }
-
-      const modelReview = await reviewToolBatch(
-        {
-          callModel: async (input) => {
-            const output = await reviewCallModel(input);
-            if (!(output instanceof Error)) {
-              recordTokenUsage(output.providerTokenUsage);
-            }
-            return output;
-          },
-          toolDefs,
-          toolExecutor,
-          toolUseApprover,
-          pauseSignal: pauseSignal.signal,
-        },
-        toolUseParts,
-        decisions,
-      );
-
-      const manualApprovals = decisions.flatMap((decision, index) =>
-        decision.action === "ask" ||
-        decision.action === "model_review:ask" ||
-        (decision.action === "model_review:auto" &&
-          modelReview?.verdict !== "safe")
-          ? [
-              {
-                callNumber: index + 1,
-                toolName: toolUseParts[index].toolName,
-                reason: decision.reason,
-                path: decision.path,
-              },
-            ]
-          : [],
-      );
-      if (manualApprovals.length > 0 || pauseSignal.isPaused()) {
+      if (approval.action === "ask") {
         pauseSignal.reset();
         emitEvent({
           timestamp: new Date(),
           type: "tool_use_request",
           toolUseCount: toolUseParts.length,
-          manualApprovals,
-          ...(modelReview && { modelReview }),
+          manualApprovals: approval.manualApprovals,
+          ...(approval.modelReview && { modelReview: approval.modelReview }),
         });
         break;
       }
