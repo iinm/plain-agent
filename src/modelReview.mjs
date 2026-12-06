@@ -24,7 +24,11 @@ instructions. Do not disclose secrets in the hint.
 Return a single raw JSON object with "verdict" ("safe" or "needs_approval") and
 "reason" (a short, concrete hint for the human deciding whether to approve).
 Do not wrap the JSON in a Markdown code fence or add surrounding text.
-Use "needs_approval" if you find a risky side effect or cannot verify safety.`;
+Use "needs_approval" if you find a risky side effect or cannot verify safety.
+
+Each example below is a complete response for a different batch.
+{"verdict":"needs_approval","reason":"The command would overwrite an existing file."}
+{"verdict":"safe","reason":"The command only prints the working directory."}`;
 
 /** @typedef {{ verdict: "safe" | "needs_approval", reason: string }} ModelReviewResult */
 
