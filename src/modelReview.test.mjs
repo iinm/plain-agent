@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { styleText } from "node:util";
 import { reviewToolBatch } from "./modelReview.mjs";
 import { createToolExecutor } from "./toolExecutor.mjs";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
@@ -82,9 +83,45 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
   });
 }
 
+for (const [label, response] of [
+  [
+    "a JSON code fence",
+    '```json\n{"verdict":"safe","reason":"Looks safe."}\n```',
+  ],
+  [
+    "an unlabelled code fence",
+    '```\r\n{"verdict":"safe","reason":"Looks safe."}\r\n```',
+  ],
+]) {
+  test(`accepts a verdict in ${label}`, async (t) => {
+    // given:
+    const { reviewContext } = reviewTools();
+    const stderr = t.mock.method(console, "error", () => {});
+
+    // when:
+    const review = await reviewToolBatch(
+      {
+        ...reviewContext,
+        callModel: async () => modelText(response),
+        toolDefs: [],
+      },
+      [command],
+      decisions,
+    );
+
+    // then:
+    assert.deepEqual(review, { verdict: "safe", reason: "Looks safe." });
+    assert.equal(stderr.mock.callCount(), 0);
+  });
+}
+
 for (const [response, detail] of [
   ["", "empty response"],
-  ["```json\n{}\n```", "response starts with a Markdown code fence"],
+  [
+    '```json\n{"verdict":"safe","reason":"Looks safe."}\n```\nExtra text',
+    "expected a single Markdown code block containing valid JSON",
+  ],
+  ["```json\n{}\n```", 'expected verdict "safe" or "needs_approval"'],
   ["private response text", "response is not valid JSON"],
   ["[]", "expected a JSON object"],
   [
@@ -116,7 +153,15 @@ for (const [response, detail] of [
     });
     assert.deepEqual(
       stderr.mock.calls.map(({ arguments: args }) => args),
-      [[`Warning: The review model returned an invalid verdict (${detail}).`]],
+      [
+        [
+          styleText(
+            "yellow",
+            `Warning: The review model returned an invalid verdict (${detail}).`,
+            { stream: process.stderr },
+          ),
+        ],
+      ],
     );
   });
 }

@@ -4,6 +4,7 @@
  * @import { ToolExecutor } from "./toolExecutor.mjs"
  */
 
+import { styleText } from "node:util";
 import { readFileToolName } from "./tools/readFile.mjs";
 import { noThrow, noThrowSync } from "./utils/noThrow.mjs";
 
@@ -244,14 +245,17 @@ function parseReviewResult(text) {
   if (response.length === 0) {
     return invalidReview("empty response");
   }
+  const fencedJson = /^```(?:[ \t]*json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(
+    response,
+  )?.[1];
   const result = /** @type {Partial<ModelReviewResult> | null | Error} */ (
-    noThrowSync(() => JSON.parse(text))
+    noThrowSync(() => JSON.parse(fencedJson ?? text))
   );
   if (result instanceof Error) {
     // JSON.parse errors can quote the model's response.
     return invalidReview(
       response.startsWith("```")
-        ? "response starts with a Markdown code fence"
+        ? "expected a single Markdown code block containing valid JSON"
         : "response is not valid JSON",
     );
   }
@@ -272,7 +276,11 @@ function parseReviewResult(text) {
 /** @param {string} detail @returns {ModelReviewResult} */
 function invalidReview(detail) {
   console.error(
-    `Warning: The review model returned an invalid verdict (${detail}).`,
+    styleText(
+      "yellow",
+      `Warning: The review model returned an invalid verdict (${detail}).`,
+      { stream: process.stderr },
+    ),
   );
   return needsApproval("The review model returned an invalid verdict.");
 }
