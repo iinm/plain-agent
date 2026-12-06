@@ -82,6 +82,45 @@ for (const scenario of ["read failed", "file changed", "different sandbox"]) {
   });
 }
 
+for (const [response, detail] of [
+  ["", "empty response"],
+  ["```json\n{}\n```", "response starts with a Markdown code fence"],
+  ["private response text", "response is not valid JSON"],
+  ["[]", "expected a JSON object"],
+  [
+    '{"verdict":"unknown","reason":"something"}',
+    'expected verdict "safe" or "needs_approval"',
+  ],
+  ['{"verdict":"safe","reason":"  "}', "expected a non-empty reason string"],
+]) {
+  test(`warns about an invalid verdict: ${detail}`, async (t) => {
+    // given:
+    const { reviewContext } = reviewTools();
+    const stderr = t.mock.method(console, "error", () => {});
+
+    // when:
+    const review = await reviewToolBatch(
+      {
+        ...reviewContext,
+        callModel: async () => modelText(response),
+        toolDefs: [],
+      },
+      [command],
+      decisions,
+    );
+
+    // then:
+    assert.deepEqual(review, {
+      verdict: "needs_approval",
+      reason: "The review model returned an invalid verdict.",
+    });
+    assert.deepEqual(
+      stderr.mock.calls.map(({ arguments: args }) => args),
+      [[`Warning: The review model returned an invalid verdict (${detail}).`]],
+    );
+  });
+}
+
 test("masks the full approval hint before limiting its length", async () => {
   // given:
   const secret = "sentinel-secret";
@@ -239,12 +278,15 @@ function reviewTools() {
 
 /** @param {string} reason @returns {import("./model").ModelOutput} */
 function verdict(reason) {
+  return modelText(JSON.stringify({ verdict: "safe", reason }));
+}
+
+/** @param {string} text @returns {import("./model").ModelOutput} */
+function modelText(text) {
   return {
     message: {
       role: "assistant",
-      content: [
-        { type: "text", text: JSON.stringify({ verdict: "safe", reason }) },
-      ],
+      content: [{ type: "text", text }],
     },
   };
 }

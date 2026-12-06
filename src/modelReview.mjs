@@ -240,21 +240,40 @@ async function readReviewFile(
 
 /** @param {string} text @returns {ModelReviewResult} */
 function parseReviewResult(text) {
+  const response = text.trim();
+  if (response.length === 0) {
+    return invalidReview("empty response");
+  }
   const result = /** @type {Partial<ModelReviewResult> | null | Error} */ (
     noThrowSync(() => JSON.parse(text))
   );
-  if (
-    result &&
-    !(result instanceof Error) &&
-    (result.verdict === "safe" || result.verdict === "needs_approval") &&
-    typeof result.reason === "string" &&
-    result.reason.trim()
-  ) {
-    return {
-      verdict: result.verdict,
-      reason: result.reason.trim(),
-    };
+  if (result instanceof Error) {
+    // JSON.parse errors can quote the model's response.
+    return invalidReview(
+      response.startsWith("```")
+        ? "response starts with a Markdown code fence"
+        : "response is not valid JSON",
+    );
   }
+  if (result === null || typeof result !== "object" || Array.isArray(result)) {
+    return invalidReview("expected a JSON object");
+  }
+  if (result.verdict !== "safe" && result.verdict !== "needs_approval") {
+    return invalidReview('expected verdict "safe" or "needs_approval"');
+  }
+  const reason =
+    typeof result.reason === "string" ? result.reason.trim() : undefined;
+  if (!reason) {
+    return invalidReview("expected a non-empty reason string");
+  }
+  return { verdict: result.verdict, reason };
+}
+
+/** @param {string} detail @returns {ModelReviewResult} */
+function invalidReview(detail) {
+  console.error(
+    `Warning: The review model returned an invalid verdict (${detail}).`,
+  );
   return needsApproval("The review model returned an invalid verdict.");
 }
 
