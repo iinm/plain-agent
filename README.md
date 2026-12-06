@@ -139,6 +139,10 @@ rule-based automatic reads for the reviewer to open it.
   `safe` and the existing auto-approval checks pass. An unsafe or unverified
   result requires manual approval. Any existing denial still blocks the batch.
 
+Model review is an approval aid, not a security boundary. Pair it with the
+sandbox and least-privilege rules. A batch that waits for manual approval does
+not consume `autoApproval.maxApprovals`.
+
 Automatic review rereads the line ranges shown to the model before execution.
 Files can still change during execution, including between calls in a batch.
 A failed read, configured secret in the review inputs, different sandbox
@@ -157,7 +161,9 @@ an approval hint.
 ```
 
 In batch mode, a model review that requires manual approval is emitted in the
-JSONL `tool_use_request` event, and the pending calls remain unexecuted.
+JSONL `tool_use_request` event, and the pending calls remain unexecuted. A
+review that allows automatic execution is emitted as a `model_review` event in
+both modes.
 
 ### Path Validation
 

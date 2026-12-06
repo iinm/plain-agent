@@ -22,7 +22,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
 /**
  * @typedef {Object} AgentLoopConfig
  * @property {CallModel} callModel - Function to call the language model
- * @property {CallModel} reviewCallModel - Dedicated model caller for tool approval reviews
+ * @property {CallModel} [reviewCallModel] - Dedicated model caller for tool approval reviews (defaults to callModel)
  * @property {StateManager} stateManager - State manager for message handling
  * @property {ToolDefinition[]} toolDefs - Tool definitions for the model
  * @property {ToolExecutor} toolExecutor - Tool executor instance
@@ -45,7 +45,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
  */
 export function createAgentLoop({
   callModel,
-  reviewCallModel,
+  reviewCallModel = callModel,
   stateManager,
   toolDefs,
   toolExecutor,
@@ -242,6 +242,15 @@ export function createAgentLoop({
           ...(approval.modelReview && { modelReview: approval.modelReview }),
         });
         break;
+      }
+
+      // A safe review runs without a prompt, so surface it before execution.
+      if (approval.modelReview) {
+        emitEvent({
+          timestamp: new Date(),
+          type: "model_review",
+          modelReview: approval.modelReview,
+        });
       }
 
       const executionResult = await toolExecutor.executeBatch(toolUseParts);

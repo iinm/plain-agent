@@ -11,6 +11,7 @@ const BATCH_OUTPUT_EVENT_TYPES = new Set([
   "message",
   "token_usage",
   "subagent_switched",
+  "model_review",
   "session_end",
   "error",
 ]);

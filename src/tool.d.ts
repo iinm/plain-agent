@@ -1,6 +1,11 @@
 import type { FileAccess, FileTargetPath } from "./fileAccess.mjs";
-import type { MessageContentToolResult, MessageContentToolUse } from "./model";
-import type { ModelReviewResult, ReviewContext } from "./modelReview.mjs";
+import type {
+  CallModel,
+  MessageContentToolResult,
+  MessageContentToolUse,
+} from "./model";
+import type { ModelReviewResult } from "./modelReview.mjs";
+import type { ToolExecutor } from "./toolExecutor.mjs";
 
 export type Tool = {
   def: ToolDefinition;
@@ -146,7 +151,7 @@ export type ManualToolApproval = {
 };
 
 export type ToolBatchApproval =
-  | { action: "allow" }
+  | { action: "allow"; modelReview?: ModelReviewResult }
   | { action: "deny"; toolResults: MessageContentToolResult[] }
   | {
       action: "ask";
@@ -154,13 +159,19 @@ export type ToolBatchApproval =
       modelReview?: ModelReviewResult;
     };
 
-export type ToolBatchApprovalContext = Omit<
-  ReviewContext,
-  "canReadForModelReview" | "verifyFileReads"
->;
+export type ToolBatchApprovalContext = {
+  callModel: CallModel;
+  toolDefs: ToolDefinition[];
+  toolExecutor: ToolExecutor;
+  pauseSignal?: AbortSignal;
+};
 
 export type ToolUseApprover = {
-  /** Decide whether an already validated batch can run automatically. */
+  /**
+   * Decide whether an already validated batch can run automatically.
+   * Automatic calls consume `maxApprovals` only when the batch runs
+   * automatically; a batch that waits for manual approval keeps the count.
+   */
   approveBatch: (
     toolUses: MessageContentToolUse[],
     context: ToolBatchApprovalContext,

@@ -46,6 +46,7 @@ export function createToolUseApprover({
    * @returns {Promise<ToolBatchApproval>}
    */
   async function approveBatch(toolUses, context) {
+    const initialApprovalCount = state.approvalCount;
     /** @type {ToolUseDecision[]} */
     const decisions = [];
     for (const [index, toolUse] of toolUses.entries()) {
@@ -61,6 +62,7 @@ export function createToolUseApprover({
         const skipped = pathError
           ? "Skipped because a file path could not be resolved for another tool call in the same batch."
           : "Tool call skipped because another call in the batch was denied";
+        state.approvalCount = initialApprovalCount;
         return {
           action: "deny",
           toolResults: toolUses.map((call, callIndex) =>
@@ -74,6 +76,9 @@ export function createToolUseApprover({
       decisions.push(decision);
     }
 
+    const requiresManualApproval = decisions.some(
+      ({ action }) => action === "ask" || action === "model_review:ask",
+    );
     const modelReview = decisions.some(({ action }) =>
       isModelReviewAction(action),
     )
@@ -81,9 +86,9 @@ export function createToolUseApprover({
           {
             ...context,
             canReadForModelReview,
-            verifyFileReads: decisions.some(
-              ({ action }) => action === "model_review:auto",
-            ),
+            verifyFileReads:
+              !requiresManualApproval &&
+              decisions.some(({ action }) => action === "model_review:auto"),
           },
           toolUses,
           decisions,
@@ -105,9 +110,10 @@ export function createToolUseApprover({
           : [],
     );
     if (manualApprovals.length > 0 || context.pauseSignal?.aborted) {
+      state.approvalCount = initialApprovalCount;
       return { action: "ask", manualApprovals, modelReview };
     }
-    return { action: "allow" };
+    return { action: "allow", modelReview };
   }
 
   /** @returns {void} */
@@ -159,6 +165,7 @@ export function createToolUseApprover({
    * @returns {Promise<boolean>}
    */
   async function canReadForModelReview(toolUse) {
+    // decideApprovalRule returns undefined only when an allow rule matches.
     if (
       toolUse.toolName !== readFileToolName ||
       typeof toolUse.input?.filePath !== "string" ||

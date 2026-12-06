@@ -108,6 +108,53 @@ describe("createToolUseApprover", () => {
     assert.equal(writeAsRead, false);
   });
 
+  it("restores the approval count when a reviewed batch needs manual approval", async () => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [{ toolName: "read_file", action: "allow" }],
+      defaultAction: "model_review:auto",
+      maxApprovals: 1,
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    const toolExecutor = createToolExecutor(new Map());
+    /** @param {string} toolUseId @returns {MessageContentToolUse} */
+    const call = (toolUseId) => ({
+      type: "tool_use",
+      toolUseId,
+      toolName: "exec_command",
+      input: { command: "pwd" },
+    });
+    /** @param {string} verdict @returns {import("./model").ModelOutput} */
+    const review = (verdict) => ({
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ verdict, reason: "hint" }),
+          },
+        ],
+      },
+    });
+
+    // when:
+    const manual = await approver.approveBatch([call("first")], {
+      callModel: async () => review("needs_approval"),
+      toolDefs: [],
+      toolExecutor,
+    });
+    const automatic = await approver.approveBatch([call("second")], {
+      callModel: async () => review("safe"),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(manual.action, "ask");
+    assert.equal(automatic.action, "allow");
+  });
+
   it("should approve allowed tool use up to maxAutoApprovals", async () => {
     // given:
     const toolApprover = createToolUseApprover({

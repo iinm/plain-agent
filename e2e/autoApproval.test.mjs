@@ -259,7 +259,12 @@ describe("auto-approval", () => {
       assert.ok(requests[2].includes(`1:${lineHash(script)}|`));
       assert.ok(requests[3].includes("reviewed script ran"));
       assert.ok(!requests[3].includes('"tool_call_id":"inspect"'));
-      if (!needsApproval) assert.doesNotMatch(output.join(""), /Approve/);
+      if (!needsApproval) {
+        const rendered = stripVTControlCharacters(output.join(""));
+        assert.match(rendered, /Model review \(safe\)/);
+        assert.ok(rendered.includes(hint));
+        assert.doesNotMatch(rendered, /Approve/);
+      }
     });
   }
 

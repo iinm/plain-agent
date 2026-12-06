@@ -70,6 +70,7 @@ export type AgentEvent = { timestamp: Date } & (
       modelReview?: ModelReviewResult;
       manualApprovals: ManualToolApproval[];
     }
+  | { type: "model_review"; modelReview: ModelReviewResult }
   | { type: "turn_end" }
   | { type: "session_end"; cost: CostSummary }
   | { type: "token_usage"; usage: ProviderTokenUsage }
@@ -89,7 +90,7 @@ export type AgentEventSink = (event: AgentEvent) => void;
 
 export type AgentConfig = {
   callModel: CallModel;
-  reviewCallModel: CallModel;
+  reviewCallModel?: CallModel;
   prompt: string;
   tools: Tool[];
   toolUseApprover: ToolUseApprover;

@@ -4,6 +4,7 @@
  * @import { CostTracker } from "../metrics/costTracker.mjs";
  * @import { ClaudeCodePlugin } from "../claudeCodePlugin.mjs"
  * @import { Tool, SandboxModeProvider } from "../tool"
+ * @import { ModelReviewResult } from "../modelReview.mjs"
  * @import { PartialMessageContent } from "../model"
  */
 
@@ -497,12 +498,7 @@ export function startInteractiveSession({
               }
             }
           }
-          if (modelReview) {
-            const verdict =
-              modelReview.verdict === "safe" ? "safe" : "needs approval";
-            console.log(`\n${styleText("bold", `Model review (${verdict})`)}`);
-            console.log(escapeTerminalControls(modelReview.reason));
-          }
+          if (modelReview) printModelReview(modelReview);
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";
           cli.setPrompt(
             getCliPrompt(
@@ -520,6 +516,10 @@ export function startInteractiveSession({
           state.subagentName = event.subagent?.name ?? "";
           currentCliPrompt = getCliPrompt(state.subagentName);
           cli.setPrompt(currentCliPrompt);
+          break;
+
+        case "model_review":
+          printModelReview(event.modelReview);
           break;
 
         case "token_usage":
@@ -555,6 +555,13 @@ export function startInteractiveSession({
 
   consumeAgentEvents();
   cli.prompt();
+}
+
+/** @param {ModelReviewResult} modelReview */
+function printModelReview(modelReview) {
+  const verdict = modelReview.verdict === "safe" ? "safe" : "needs approval";
+  console.log(`\n${styleText("bold", `Model review (${verdict})`)}`);
+  console.log(escapeTerminalControls(modelReview.reason));
 }
 
 /**
