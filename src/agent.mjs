@@ -36,6 +36,7 @@ import { createAsyncQueue } from "./utils/createAsyncQueue.mjs";
  */
 export function createAgent({
   callModel,
+  reviewCallModel,
   prompt,
   tools,
   toolUseApprover,
@@ -169,6 +170,7 @@ export function createAgent({
 
   const agentLoop = createAgentLoop({
     callModel,
+    reviewCallModel,
     stateManager,
     toolDefs,
     toolExecutor,

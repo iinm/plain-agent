@@ -94,6 +94,7 @@ export type AgentEventSink = (event: AgentEvent) => void;
 
 export type AgentConfig = {
   callModel: CallModel;
+  reviewCallModel: CallModel;
   prompt: string;
   tools: Tool[];
   toolUseApprover: ToolUseApprover;

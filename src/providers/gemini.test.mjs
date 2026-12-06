@@ -1,20 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createModelCaller } from "../model.mjs";
 import { createCacheEnabledGeminiModelCaller } from "./gemini.mjs";
 import { skipRetryDelays } from "./modelCall.test.fixtures.mjs";
 
-test("isolated Gemini requests leave the conversation cache available", async (t) => {
+test("a dedicated Gemini review caller leaves the agent's explicit cache available", async (t) => {
   // given:
-  const config = { model: "test-model" };
-  const callModel = createCacheEnabledGeminiModelCaller(
-    {
+  /** @type {import("../model.definition").ModelDefinition} */
+  const modelDef = {
+    name: "test",
+    variant: "default",
+    platform: {
       name: "gemini",
       variant: "default",
       baseURL: "https://example.test",
       apiKey: "test",
     },
-    config,
-  );
+    model: { format: "gemini", config: { model: "test-model" } },
+  };
+  const callModel = createModelCaller(modelDef);
+  const reviewCallModel = createModelCaller(modelDef, {
+    explicitCaching: false,
+  });
   /** @type {string[]} */
   const cacheRequests = [];
   /** @type {Record<string, unknown>[]} */
@@ -45,22 +52,19 @@ test("isolated Gemini requests leave the conversation cache available", async (t
   );
   /** @type {import("../model").UserMessage} */
   const initial = { role: "user", content: [{ type: "text", text: "main" }] };
-  const first = await callModel(config, { messages: [initial] });
+  const first = await callModel({ messages: [initial] });
   assert.ok(!(first instanceof Error));
 
   // when: an isolated review runs between requests for the same conversation
-  const review = await callModel(config, {
+  const review = await reviewCallModel({
     messages: [
-      initial,
-      first.message,
       {
         role: "user",
         content: [{ type: "text", text: "isolated request" }],
       },
     ],
-    disableExplicitCaching: true,
   });
-  const resumed = await callModel(config, {
+  const resumed = await callModel({
     messages: [
       initial,
       first.message,
@@ -76,6 +80,9 @@ test("isolated Gemini requests leave the conversation cache available", async (t
   assert.ok(!(resumed instanceof Error));
   assert.equal(cacheRequests.length, 1);
   assert.equal(modelRequests[1].cachedContent, undefined);
+  assert.deepEqual(modelRequests[1].contents, [
+    { role: "user", parts: [{ text: "isolated request" }] },
+  ]);
   assert.equal(modelRequests[2].cachedContent, "cachedContents/main");
 });
 

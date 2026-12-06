@@ -51,6 +51,7 @@ export function createCacheEnabledGeminiModelCaller(
     /** @type {CacheState=} */
     cache: undefined,
   };
+  const { model, explicitCaching, ...modelConfigWithoutName } = modelConfig;
 
   /** @type {GeminiModelCaller} */
   async function modelCaller(config, input) {
@@ -75,15 +76,9 @@ export function createCacheEnabledGeminiModelCaller(
       };
       const systemInstruction = contents.find((c) => c.role === "system");
       const contentsWithoutSystem = contents.filter((c) => c.role !== "system");
-      const { model, explicitCaching, ...modelConfigWithoutName } = modelConfig;
-      const useExplicitCaching =
-        explicitCaching !== false && !input.disableExplicitCaching;
 
       // Clear cache if messages are cleared
-      if (
-        useExplicitCaching &&
-        contentsWithoutSystem.length <= (state.cache?.contentsLength ?? 0)
-      ) {
+      if (contentsWithoutSystem.length <= (state.cache?.contentsLength ?? 0)) {
         state.cache = undefined;
       }
 
@@ -134,9 +129,7 @@ export function createCacheEnabledGeminiModelCaller(
 
       /** @type {GeminiGenerateContentInput} */
       const request =
-        useExplicitCaching &&
-        state.cache &&
-        Date.now() < state.cache.expireTime.getTime()
+        state.cache && Date.now() < state.cache.expireTime.getTime()
           ? {
               ...baseRequest,
               cachedContent: state.cache.name,
@@ -226,7 +219,7 @@ export function createCacheEnabledGeminiModelCaller(
 
       // Create context cache for next request
       if (
-        useExplicitCaching &&
+        explicitCaching !== false &&
         props.minCacheableTokenCount < content.usageMetadata.promptTokenCount
       ) {
         await updateCache({

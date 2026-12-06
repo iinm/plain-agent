@@ -1,4 +1,5 @@
 /**
+ * @import { CallModel } from "./model";
  * @import { Tool, SandboxModeProvider } from "./tool";
  * @import { SessionState } from "./sessionStore.mjs";
  */
@@ -476,13 +477,13 @@ export async function main(argv = process.argv) {
       : undefined,
   });
 
-  const agentCallModel = createModelCaller({
+  const sessionModelDef = {
     ...modelDef,
     platform: {
       ...modelDef.platform,
       ...platform,
     },
-  });
+  };
 
   const contextSoftLimit = resolveContextSoftLimit(
     appConfig.autoCompact,
@@ -504,19 +505,25 @@ export async function main(argv = process.argv) {
     costTracker.restoreUsageHistory(resumedState.tokenUsageHistory);
   }
 
+  /** @param {CallModel} callModel @returns {CallModel} */
+  const withCostTracking = (callModel) => async (input) => {
+    const output = await callModel(input);
+    if (!(output instanceof Error) && output.providerTokenUsage) {
+      costTracker.recordUsage(output.providerTokenUsage);
+    }
+    return output;
+  };
+
   const budgetSoftLimit =
     cliArgs.subcommand.type === "batch" && cliArgs.subcommand.budgetSoftLimit
       ? cliArgs.subcommand.budgetSoftLimit
       : undefined;
 
   const agent = createAgent({
-    callModel: async (input) => {
-      const output = await agentCallModel(input);
-      if (!(output instanceof Error) && output.providerTokenUsage) {
-        costTracker.recordUsage(output.providerTokenUsage);
-      }
-      return output;
-    },
+    callModel: withCostTracking(createModelCaller(sessionModelDef)),
+    reviewCallModel: withCostTracking(
+      createModelCaller(sessionModelDef, { explicitCaching: false }),
+    ),
     prompt,
     tools,
     toolUseApprover,

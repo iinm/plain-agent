@@ -23,6 +23,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
 /**
  * @typedef {Object} AgentLoopConfig
  * @property {CallModel} callModel - Function to call the language model
+ * @property {CallModel} reviewCallModel - Dedicated model caller for tool approval reviews
  * @property {StateManager} stateManager - State manager for message handling
  * @property {ToolDefinition[]} toolDefs - Tool definitions for the model
  * @property {ToolExecutor} toolExecutor - Tool executor instance
@@ -45,6 +46,7 @@ import { compactContextToolName } from "./tools/compactContext.mjs";
  */
 export function createAgentLoop({
   callModel,
+  reviewCallModel,
   stateManager,
   toolDefs,
   toolExecutor,
@@ -259,7 +261,7 @@ export function createAgentLoop({
       const modelReview = await reviewToolBatch(
         {
           callModel: async (input) => {
-            const output = await callModel(input);
+            const output = await reviewCallModel(input);
             if (!(output instanceof Error)) {
               recordTokenUsage(output.providerTokenUsage);
             }

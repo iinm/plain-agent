@@ -147,7 +147,6 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
     const output = await callModel({
       messages,
       tools: readTool ? [readTool] : [],
-      disableExplicitCaching: true,
       signal,
     });
     signal.throwIfAborted();
@@ -172,7 +171,8 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
       }
       if (decisions.some(({ action }) => action === "model_review:auto")) {
         for (const { read, result } of inspectedFiles) {
-          // A new input resolves the current path instead of reusing the original target.
+          // The resolver caches by input object identity. Copy the input to
+          // resolve the path again in case its target changed during the review.
           const current = await readReviewFile(
             context,
             { ...read, input: { ...read.input } },

@@ -7,8 +7,6 @@ export type ModelInput = {
   tools?: ToolDefinition[];
   onPartialMessageContent?: (partialContent: PartialMessageContent) => void;
   signal?: AbortSignal;
-  /** Keep a separate conversation from using or changing the caller's explicit cache. */
-  disableExplicitCaching?: boolean;
 
   // Extra `messages` indices to mark as cache breakpoints, on top of the
   // automatic ones. Only the Anthropic provider uses this; others ignore it.
