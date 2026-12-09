@@ -86,7 +86,7 @@ Configure what the agent can do automatically using a small DSL with regex match
 ```js
 {
   "autoApproval": {
-    // What to do when no pattern matches: ask or deny
+    // What to do when no pattern matches (see the full configuration example).
     "defaultAction": "ask",
 
     // Patterns are evaluated top-to-bottom; first match wins
@@ -144,43 +144,9 @@ When a `sandbox` is set, path validation is skipped for sandboxed `exec_command`
 
 ### Sandbox
 
-The sandbox wrapper handles `exec_command`, `tmux_command`, and built-in file operations. File tools validate paths and access files inside the sandbox. Relative paths are resolved from its working directory.
+Plain Agent runs commands through a configurable wrapper, such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime). Built-in file tools also use the wrapper to resolve paths and read or write files inside the sandbox.
 
-The bundled Docker wrapper `plain-sandbox` requires `flock` on Linux hosts and inside its container image. If you use a custom Dockerfile, make sure it includes `flock` (typically from `util-linux`) and leave `/run/plain-sandbox` available for container management state.
-
-Custom wrappers such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime) must forward arguments and standard streams without a TTY. Built-in file tools need `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` in the sandbox.
-
-```js
-{
-  "sandbox": {
-    // Commands are wrapped and executed with this command
-    "command": "plain-sandbox",
-    // --mount-readonly prevents the agent from modifying its own config
-    "args": ["--allow-write", "--mount-readonly", ".plain-agent/config.json", "--keep-alive", "30"],
-    // separator is inserted between sandbox flags and the user command to prevent bypasses
-    "separator": "--",
-
-    "rules": [
-      // Run specific commands outside the sandbox
-      {
-        "pattern": {
-          "command": { "$regex": "^(gh|docker)$" }
-        },
-        "mode": "unsandboxed"
-      },
-      // Run commands in the sandbox with network access
-      {
-        "pattern": {
-          "command": "npm",
-          "args": ["ci"]
-        },
-        "mode": "sandbox",
-        "additionalArgs": ["--allow-net", "registry.npmjs.org"]
-      }
-    ]
-  }
-}
-```
+See [Configuration](#configuration) for examples.
 
 ### Memory File
 
@@ -210,7 +176,7 @@ Claude Code has a plugin ecosystem and is widely used across teams. plain-agent 
 - Node.js 22 or later
 - Credentials for your LLM provider
 - [ripgrep](https://github.com/burntsushi/ripgrep), [fd](https://github.com/sharkdp/fd)
-- Bash and Docker for sandboxed execution
+- Bash and Docker for the bundled `plain-sandbox` wrapper
 
 ## Quick Start
 
@@ -541,7 +507,13 @@ Files are loaded in the following order. Settings in later files override earlie
   },
   "sandbox": {
     "command": "plain-sandbox",
-    "args": ["--allow-write", "--mount-readonly", ".plain-agent/config.json", "--keep-alive", "30"],
+    "args": [
+      "--allow-write",
+      "--mount-readonly", ".plain-agent/config.json",
+      "--mount-readonly", ".git/config",
+      "--mount-readonly", ".git/hooks",
+      "--keep-alive", "30"
+    ],
     "separator": "--"
   }
 }
@@ -564,7 +536,12 @@ Files are loaded in the following order. Settings in later files override earlie
     // Allow access to git-unmanaged files (default: false).
     // ⚠️ Changes to git-unmanaged files are hard to detect (e.g., node_modules). Sandbox is recommended.
     "allowGitUnmanagedFiles": false,
-    // Default action when no patterns match. Can be "ask" (prompt user) or "deny" (block action).
+    // Default action when no patterns match.
+    // - "ask" prompts the user.
+    // - "deny" blocks the action.
+    // - "model_review:ask" runs a model review, then prompts the user.
+    // - "model_review:allow" auto-approves eligible calls after a passing review.
+    //   Otherwise, it prompts the user.
     "defaultAction": "ask",
     // Maximum number of automatic approvals.
     "maxApprovals": 50,
@@ -636,7 +613,7 @@ Files are loaded in the following order. Settings in later files override earlie
       "model": "gemini-3.8-flash",
 
       // Hosts eligible for auto-approval. A fetch to any other host falls back
-      // to autoApproval.defaultAction (ask or deny). Omitted: none auto-approved;
+      // to autoApproval.defaultAction. Omitted: none auto-approved;
       // ["*"]: no restriction. Only the initial URL's host is checked, not redirect targets.
       // "example.com" matches only that domain; "*.example.com" matches subdomains.
       "allowedDomains": ["example.com", "*.wikipedia.org"]
@@ -674,8 +651,14 @@ Files are loaded in the following order. Settings in later files override earlie
   "sandbox": {
     // Commands are wrapped and executed with this command
     "command": "plain-sandbox",
-    // --mount-readonly prevents the agent from overwriting its own config
-    "args": ["--allow-write", "--mount-readonly", ".plain-agent/config.json", "--keep-alive", "30"],
+    // Keep the agent config, Git config, and Git hooks read-only.
+    "args": [
+      "--allow-write",
+      "--mount-readonly", ".plain-agent/config.json",
+      "--mount-readonly", ".git/config",
+      "--mount-readonly", ".git/hooks",
+      "--keep-alive", "30"
+    ],
     // separator is inserted between sandbox flags and the user command to prevent bypasses
     "separator": "--",
 
@@ -1015,3 +998,7 @@ gh release create $(git describe --tags) --generate-notes
 npm publish --access public
 ```
 </details>
+
+### Custom Sandbox Wrappers
+
+The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
