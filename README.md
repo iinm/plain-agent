@@ -144,9 +144,50 @@ When a `sandbox` is set, path validation is skipped for sandboxed `exec_command`
 
 ### Sandbox
 
-Plain Agent runs commands through a configurable wrapper, such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime). Built-in file tools also use the wrapper to resolve paths and read or write files inside the sandbox.
+The agent can run arbitrary commands via `exec_command` and `tmux_command`. You can configure a wrapper command that intercepts both.
+The interface supports the included Docker-based `plain-sandbox` wrapper and other tools such as [Anthropic Sandbox Runtime (srt)](https://github.com/anthropic-experimental/sandbox-runtime).
 
-See [Configuration](#configuration) for examples.
+Built-in file tools also resolve paths and access files through the wrapper.
+
+```js
+{
+  "sandbox": {
+    // Commands are wrapped and executed with this command
+    "command": "plain-sandbox",
+    // Keep the agent config, Git config, and Git hooks read-only.
+    "args": [
+      "--allow-write",
+      "--mount-readonly", ".plain-agent/config.json",
+      "--mount-readonly", ".git/config",
+      "--mount-readonly", ".git/hooks",
+      "--keep-alive", "30"
+    ],
+    // separator is inserted between sandbox flags and the user command to prevent bypasses
+    "separator": "--",
+
+    "rules": [
+      // Run specific commands outside the sandbox
+      {
+        "pattern": {
+          "command": { "$regex": "^(gh|docker)$" }
+        },
+        "mode": "unsandboxed"
+      },
+      // Run commands in the sandbox with network access
+      {
+        "pattern": {
+          "command": "npm",
+          "args": ["ci"]
+        },
+        "mode": "sandbox",
+        "additionalArgs": ["--allow-net", "registry.npmjs.org"]
+      }
+    ]
+  }
+}
+```
+
+The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
 
 ### Memory File
 
@@ -998,7 +1039,3 @@ gh release create $(git describe --tags) --generate-notes
 npm publish --access public
 ```
 </details>
-
-### Custom Sandbox Wrappers
-
-The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
