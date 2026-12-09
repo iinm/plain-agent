@@ -51,6 +51,7 @@ export function createCacheEnabledGeminiModelCaller(
     /** @type {CacheState=} */
     cache: undefined,
   };
+  const { model, explicitCaching, ...modelConfigWithoutName } = modelConfig;
 
   /** @type {GeminiModelCaller} */
   async function modelCaller(config, input) {
@@ -107,8 +108,6 @@ export function createCacheEnabledGeminiModelCaller(
             };
         }
       })();
-
-      const { model, explicitCaching, ...modelConfigWithoutName } = modelConfig;
 
       /** @type {Pick<GeminiGenerateContentInput, "generationConfig" | "safetySettings">} */
       const baseRequest = {

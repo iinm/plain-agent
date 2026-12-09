@@ -8,8 +8,9 @@ import type {
   PartialMessageContent,
   ProviderTokenUsage,
 } from "./model";
+import type { ModelReviewResult } from "./modelReview.mjs";
 import type { SessionState } from "./sessionStore.mjs";
-import type { ApprovalPath, Tool, ToolUseApprover } from "./tool";
+import type { ManualToolApproval, Tool, ToolUseApprover } from "./tool";
 
 export type AgentInput = (MessageContentText | MessageContentImage)[];
 
@@ -66,16 +67,14 @@ export type AgentEvent = { timestamp: Date } & (
   | {
       type: "tool_use_request";
       toolUseCount: number;
-      manualApprovals: {
-        callNumber: number;
-        toolName: string;
-        reason?: string;
-        path?: ApprovalPath;
-      }[];
+      modelReview?: ModelReviewResult;
+      manualApprovals: ManualToolApproval[];
     }
+  | { type: "model_review"; modelReview: ModelReviewResult }
   | { type: "turn_end" }
   | { type: "session_end"; cost: CostSummary }
-  | { type: "token_usage"; usage: ProviderTokenUsage }
+  /** `source` identifies the call that produced the usage; omitted for the main model. */
+  | { type: "token_usage"; usage: ProviderTokenUsage; source?: "model_review" }
   | {
       type: "subagent_switched";
       subagent: {
@@ -92,6 +91,7 @@ export type AgentEventSink = (event: AgentEvent) => void;
 
 export type AgentConfig = {
   callModel: CallModel;
+  reviewCallModel?: CallModel;
   prompt: string;
   tools: Tool[];
   toolUseApprover: ToolUseApprover;

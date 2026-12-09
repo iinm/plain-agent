@@ -3,6 +3,7 @@
  * @import { ResolvedToolPath } from "./fileAccess.mjs"
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import {
   AGENT_MEMORY_DIR,
@@ -12,6 +13,7 @@ import {
 } from "./env.mjs";
 import { isGitManaged } from "./gitManagedPath.mjs";
 import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
+import { noThrowSync } from "./utils/noThrow.mjs";
 
 const BUILTIN_ALLOWED_PATHS = [
   AGENT_MEMORY_DIR,
@@ -48,7 +50,10 @@ export function findUnsafeResolvedToolPath(
  * paths and validated: working directory / allowedPaths confinement, no ".."
  * traversal, no .git/ or .plain-agent/ metadata access, git-managed files only.
  * Compound arguments (@file, --opt=val, -Xval, VAR=val, file://) are
- * decomposed before validation.
+ * decomposed before validation. A string that the OS rejects as a path name
+ * (ENAMETOOLONG, per component or in total) is not validated: no process can
+ * open it, so long scripts and other non-path arguments pass. Detection uses
+ * the OS's own error rather than a guessed limit and is best-effort.
  *
  * @param {unknown} input
  * @param {string[]} [allowedPaths=[]] - Additional allowed paths (outside working directory)
@@ -179,13 +184,67 @@ function findUnsafeRawItem(
   allowGitUnmanagedFiles = false,
 ) {
   const workingDir = process.cwd();
-  const realPath = resolveHostRealPath(path.resolve(workingDir, arg));
+  const absPath = path.resolve(workingDir, arg);
+  if (isOverlongPathName(arg)) {
+    return undefined;
+  }
+  const realPath = resolveHostRealPath(absPath);
   return validateResolvedPath(
     arg,
     workingDir,
     realPath,
     allowedPaths,
     (target) => allowGitUnmanagedFiles || isGitManaged(target),
+  );
+}
+
+/**
+ * Whether the OS rejects the argument as a path name because a component or
+ * the whole path exceeds its limits. Kernel path resolution stops at the first
+ * missing component, so the remaining components are probed one by one from
+ * the deepest existing ancestor.
+ * @param {string} arg
+ * @returns {boolean}
+ */
+function isOverlongPathName(arg) {
+  let currentPath = arg;
+  /** @type {string[]} */
+  const missingNames = [];
+  while (true) {
+    const result = noThrowSync(() => fs.lstatSync(currentPath));
+    if (!(result instanceof Error)) {
+      break;
+    }
+    if (isEnameTooLong(result)) {
+      return true;
+    }
+    const code = /** @type {NodeJS.ErrnoException} */ (result).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      return false;
+    }
+    const parentPath = path.dirname(currentPath);
+    if (parentPath === currentPath) {
+      return false;
+    }
+    missingNames.unshift(path.basename(currentPath));
+    currentPath = parentPath;
+  }
+
+  return missingNames.some((name) =>
+    isEnameTooLong(
+      noThrowSync(() => fs.lstatSync(path.join(currentPath, name))),
+    ),
+  );
+}
+
+/**
+ * @param {unknown} result
+ * @returns {boolean}
+ */
+function isEnameTooLong(result) {
+  return (
+    result instanceof Error &&
+    /** @type {NodeJS.ErrnoException} */ (result).code === "ENAMETOOLONG"
   );
 }
 

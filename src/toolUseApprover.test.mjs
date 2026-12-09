@@ -1,13 +1,358 @@
 /**
  * @import { MessageContentToolUse } from "./model";
+ * @import { SandboxMode, Tool } from "./tool";
  */
 
 import assert from "node:assert";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { createToolExecutor } from "./toolExecutor.mjs";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 
 describe("createToolUseApprover", () => {
+  it("rejects a batch before reviewing it when a later call is denied", async (t) => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [
+        { toolName: "write_file", action: "deny", reason: "Writes disabled" },
+      ],
+      defaultAction: "model_review:allow",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+    /** @type {MessageContentToolUse[]} */
+    const calls = [
+      { type: "tool_use", toolUseId: "read", toolName: "read_file", input: {} },
+      {
+        type: "tool_use",
+        toolUseId: "write",
+        toolName: "write_file",
+        input: {},
+      },
+    ];
+    const callModel = t.mock.fn(async () => new Error("Unexpected review"));
+    const toolExecutor = createToolExecutor(new Map());
+
+    // when:
+    const approval = await approver.approveBatch(calls, {
+      callModel,
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(callModel.mock.callCount(), 0);
+    assert.deepEqual(approval, {
+      action: "deny",
+      toolResults: [
+        toolExecutor.createErrorResult(
+          calls[0],
+          "Tool call skipped because another call in the batch was denied",
+        ),
+        toolExecutor.createErrorResult(
+          calls[1],
+          "Tool call rejected. Writes disabled",
+        ),
+      ],
+    });
+  });
+
+  it("checks paths and the approval limit before giving model review auto authority", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [
+        { toolName: "read_file", action: "allow" },
+        { toolName: "write_file", action: "allow" },
+      ],
+      maxApprovals: 1,
+      defaultAction: "model_review:allow",
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    /** @type {MessageContentToolUse} */
+    const call = {
+      type: "tool_use",
+      toolUseId: "command",
+      toolName: "exec_command",
+      input: { command: "cat", args: ["../outside.txt"] },
+    };
+    /** @type {MessageContentToolUse} */
+    const read = {
+      type: "tool_use",
+      toolUseId: "read",
+      toolName: "read_file",
+      input: { filePath: "script.sh" },
+    };
+
+    // when:
+    const unsafeDecision = await toolApprover.isAllowedToolUse(call);
+    const eligibleCall = { ...call, input: { command: "pwd" } };
+    const first = await toolApprover.isAllowedToolUse(eligibleCall);
+    const second = await toolApprover.isAllowedToolUse(eligibleCall);
+    const reviewRead = await toolApprover.canReadForModelReview(read);
+    const outsideRead = await toolApprover.canReadForModelReview({
+      ...read,
+      input: { filePath: "../outside.txt" },
+    });
+    const writeAsRead = await toolApprover.canReadForModelReview({
+      ...read,
+      toolName: "write_file",
+    });
+
+    // then:
+    assert.equal(unsafeDecision.action, "model_review:ask");
+    assert.equal(first.action, "model_review:allow");
+    assert.equal(second.action, "model_review:ask");
+    assert.match(second.reason ?? "", /Auto-approval limit/);
+    assert.equal(reviewRead, true);
+    assert.equal(outsideRead, false);
+    assert.equal(writeAsRead, false);
+  });
+
+  it("restores the approval count when a reviewed batch needs manual approval", async () => {
+    // given:
+    const approver = createToolUseApprover({
+      patterns: [{ toolName: "read_file", action: "allow" }],
+      defaultAction: "model_review:allow",
+      maxApprovals: 1,
+      maskApprovalInput: (_name, input) => input,
+      allowGitUnmanagedFiles: true,
+    });
+    const toolExecutor = createToolExecutor(new Map());
+
+    // when:
+    const manual = await approver.approveBatch([execCommand("pwd", "first")], {
+      callModel: async () => reviewOutput("needs_approval"),
+      toolDefs: [],
+      toolExecutor,
+    });
+    const automatic = await approver.approveBatch(
+      [execCommand("pwd", "second")],
+      {
+        callModel: async () => reviewOutput("pass"),
+        toolDefs: [],
+        toolExecutor,
+      },
+    );
+
+    // then:
+    assert.equal(manual.action, "ask");
+    assert.equal(automatic.action, "allow");
+  });
+
+  it("asks when a passing review cannot verify host file access", async () => {
+    // given:
+    const { approver, toolExecutor } = fileAccessSetup({ mode: "unsandboxed" });
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => passingReview(),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.manualApprovals.length, 1);
+    assert.match(approval.manualApprovals[0].reason ?? "", /host file access/);
+  });
+
+  it("asks when a passing review cannot verify a custom sandbox", async () => {
+    // given:
+    const { approver, toolExecutor } = fileAccessSetup({
+      mode: "sandbox",
+      additionalArgs: ["--writable"],
+    });
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => passingReview(),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.manualApprovals.length, 1);
+    assert.match(
+      approval.manualApprovals[0].reason ?? "",
+      /custom sandbox file access/,
+    );
+  });
+
+  it("allows a passing review when the sandbox is reproducible", async () => {
+    // given:
+    const { approver, toolExecutor } = fileAccessSetup({ mode: "sandbox" });
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => passingReview(),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(approval.action, "allow");
+    if (approval.action !== "allow") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+  });
+
+  it("does not re-read evidence when the file access is unverifiable", async () => {
+    // given:
+    const { approver, toolExecutor, readTool, readCount } = fileAccessSetup({
+      mode: "unsandboxed",
+    });
+    let modelCalls = 0;
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => {
+        modelCalls++;
+        return modelCalls === 1 ? readFileRequest() : passingReview();
+      },
+      toolDefs: [readTool.def],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(readCount(), 1);
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.match(approval.manualApprovals[0].reason ?? "", /host file access/);
+  });
+
+  it("shows the caveat when model_review:ask has unverifiable access", async () => {
+    // given:
+    const { approver, toolExecutor } = fileAccessSetup(
+      { mode: "unsandboxed" },
+      [],
+      "model_review:ask",
+    );
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => passingReview(),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    assert.match(approval.manualApprovals[0].reason ?? "", /host file access/);
+  });
+
+  it("keeps the rule reason and the access caveat together", async () => {
+    // given:
+    const { approver, toolExecutor } = fileAccessSetup(
+      { mode: "unsandboxed" },
+      [
+        {
+          toolName: "exec_command",
+          action: "model_review:allow",
+          reason: "The command may reach the network.",
+        },
+      ],
+    );
+
+    // when:
+    const approval = await approver.approveBatch([execCommand("pwd")], {
+      callModel: async () => passingReview(),
+      toolDefs: [],
+      toolExecutor,
+    });
+
+    // then:
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    const { reason = "" } = approval.manualApprovals[0];
+    assert.match(reason, /reach the network/);
+    assert.match(reason, /host file access/);
+  });
+
+  it("re-reads evidence when only an allowed call has unverifiable access", async () => {
+    // given:
+    const { approver, toolExecutor, readTool, readCount } = fileAccessSetup(
+      (input) => {
+        const { command } = /** @type {{ command?: string }} */ (input);
+        return command === "host"
+          ? { mode: "unsandboxed" }
+          : { mode: "sandbox" };
+      },
+      [
+        {
+          toolName: "exec_command",
+          input: { command: "host" },
+          action: "allow",
+        },
+      ],
+    );
+    let modelCalls = 0;
+
+    // when:
+    const approval = await approver.approveBatch(
+      [execCommand("host"), execCommand("pwd")],
+      {
+        callModel: async () => {
+          modelCalls++;
+          return modelCalls === 1 ? readFileRequest() : passingReview();
+        },
+        toolDefs: [readTool.def],
+        toolExecutor,
+      },
+    );
+
+    // then:
+    assert.equal(readCount(), 2);
+    assert.equal(approval.action, "allow");
+    if (approval.action !== "allow") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+  });
+
+  it("skips the evidence re-read when one reviewed call requires manual approval for unverifiable access", async () => {
+    // given:
+    const { approver, toolExecutor, readTool, readCount } = fileAccessSetup(
+      (input) => {
+        const { command } = /** @type {{ command?: string }} */ (input);
+        return command === "host"
+          ? { mode: "unsandboxed" }
+          : { mode: "sandbox" };
+      },
+    );
+    let modelCalls = 0;
+
+    // when:
+    const approval = await approver.approveBatch(
+      [execCommand("host"), execCommand("pwd")],
+      {
+        callModel: async () => {
+          modelCalls++;
+          return modelCalls === 1 ? readFileRequest() : passingReview();
+        },
+        toolDefs: [readTool.def],
+        toolExecutor,
+      },
+    );
+
+    // then:
+    assert.equal(readCount(), 1);
+    assert.equal(approval.action, "ask");
+    if (approval.action !== "ask") assert.fail(approval.action);
+    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.deepEqual(
+      approval.manualApprovals.map(({ callNumber, toolName }) => ({
+        callNumber,
+        toolName,
+      })),
+      [{ callNumber: 1, toolName: "exec_command" }],
+    );
+  });
+
   it("should approve allowed tool use up to maxAutoApprovals", async () => {
     // given:
     const toolApprover = createToolUseApprover({
@@ -108,6 +453,30 @@ describe("createToolUseApprover", () => {
     assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
       action: "ask",
       reason: "Invalid approval rule action (default: ask)",
+    });
+  });
+
+  it("should fall back to ask when defaultAction is invalid (typo)", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [],
+      // @ts-expect-error
+      defaultAction: "denyy",
+      maxApprovals: 2,
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: { command: "ls" },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "ask",
     });
   });
 
@@ -367,6 +736,38 @@ describe("createToolUseApprover", () => {
     );
   });
 
+  it("should allow a long script argument that is not a path", async () => {
+    // given:
+    const toolApprover = createToolUseApprover({
+      patterns: [
+        {
+          toolName: "exec_command",
+          input: { command: "bash" },
+          action: "allow",
+        },
+      ],
+      maxApprovals: 2,
+      defaultAction: "ask",
+      maskApprovalInput: (_name, input) => input,
+    });
+
+    /** @type {MessageContentToolUse} */
+    const toolUse = {
+      type: "tool_use",
+      toolUseId: "test",
+      toolName: "exec_command",
+      input: {
+        command: "bash",
+        args: ["-c", `echo ${"x".repeat(400)}`],
+      },
+    };
+
+    // when/then:
+    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
+      action: "allow",
+    });
+  });
+
   it("should deny with reason when maxApprovals is exceeded and defaultAction is deny", async () => {
     // given:
     const toolApprover = createToolUseApprover({
@@ -588,31 +989,7 @@ describe("createToolUseApprover", () => {
     });
   });
 
-  it("should fall back to ask when defaultAction is not a known action", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 2,
-      maskApprovalInput: (_name, input) => input,
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "exec_command",
-      input: { command: "ls" },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-    });
-  });
-
-  it("should fall back to ask when defaultAction is invalid and path validation rejects an allowed call", async () => {
+  it("should ask with path details when path validation rejects an allowed call", async () => {
     // given:
     const toolApprover = createToolUseApprover({
       patterns: [
@@ -622,8 +999,7 @@ describe("createToolUseApprover", () => {
           action: "allow",
         },
       ],
-      // @ts-expect-error
-      defaultAction: "denyy",
+      defaultAction: "ask",
       maxApprovals: 2,
       maskApprovalInput: (_name, input) => input,
     });
@@ -641,42 +1017,6 @@ describe("createToolUseApprover", () => {
     assert.strictEqual(decision.action, "ask");
     assert.strictEqual(decision.reason, "Path traversal (..)");
     assert.strictEqual(decision.path?.input, "../parent-file");
-  });
-
-  it("should fall back to ask when defaultAction is invalid and the approval limit is exceeded", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [
-        {
-          toolName: "exec_command",
-          input: { command: "cat" },
-          action: "allow",
-        },
-      ],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 1,
-      maskApprovalInput: (_name, input) => input,
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "exec_command",
-      input: { command: "cat", args: ["README.md"] },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "allow",
-    });
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-      reason: "Auto-approval limit exceeded (1)",
-    });
   });
 
   it("should deny when a pattern action is invalid and defaultAction is deny", async () => {
@@ -731,32 +1071,6 @@ describe("createToolUseApprover", () => {
       action: "ask",
     });
   });
-
-  it("should fall back to ask with the blocker reason when defaultAction is not a known action", async () => {
-    // given:
-    const toolApprover = createToolUseApprover({
-      patterns: [{ toolName: "web_fetch", action: "allow" }],
-      // @ts-expect-error
-      defaultAction: "denyy",
-      maxApprovals: 2,
-      maskApprovalInput: (_name, input) => ({ url: String(input.url) }),
-      findAutoApprovalBlocker: () => "Blocked by test",
-    });
-
-    /** @type {MessageContentToolUse} */
-    const toolUse = {
-      type: "tool_use",
-      toolUseId: "test",
-      toolName: "web_fetch",
-      input: { url: "https://other.com/a", question: "?" },
-    };
-
-    // when/then:
-    assert.deepStrictEqual(await toolApprover.isAllowedToolUse(toolUse), {
-      action: "ask",
-      reason: "Blocked by test",
-    });
-  });
 });
 
 /**
@@ -769,4 +1083,95 @@ function assertUnsafePathReason(reason) {
     /^Path validation failed: /,
     "decision should carry the path validation failure reason",
   );
+}
+
+/**
+ * @param {SandboxMode | ((input: unknown) => SandboxMode)} sandbox
+ * @param {import("./tool").ToolUsePattern[]} [extraPatterns]
+ * @param {"model_review:allow" | "model_review:ask"} [defaultAction]
+ */
+function fileAccessSetup(
+  sandbox,
+  extraPatterns = [],
+  defaultAction = "model_review:allow",
+) {
+  let reads = 0;
+  /** @type {Tool} */
+  const readTool = {
+    def: { name: "read_file", description: "", inputSchema: {} },
+    impl: async () => {
+      reads++;
+      return "original contents";
+    },
+  };
+  /** @type {Tool} */
+  const execTool = {
+    def: { name: "exec_command", description: "", inputSchema: {} },
+    impl: async () => "",
+    getSandboxMode: typeof sandbox === "function" ? sandbox : () => sandbox,
+  };
+  const toolExecutor = createToolExecutor(
+    new Map([
+      [readTool.def.name, readTool],
+      [execTool.def.name, execTool],
+    ]),
+  );
+  const approver = createToolUseApprover({
+    patterns: [{ toolName: "read_file", action: "allow" }, ...extraPatterns],
+    defaultAction,
+    maxApprovals: 10,
+    maskApprovalInput: (_name, input) => input,
+    allowGitUnmanagedFiles: true,
+  });
+  return { approver, toolExecutor, readTool, readCount: () => reads };
+}
+
+/**
+ * @param {string} command
+ * @param {string} [toolUseId]
+ * @returns {MessageContentToolUse}
+ */
+function execCommand(command, toolUseId = `run-${command}`) {
+  return {
+    type: "tool_use",
+    toolUseId,
+    toolName: "exec_command",
+    input: { command },
+  };
+}
+
+/**
+ * @param {string} verdict
+ * @param {string} [reason]
+ * @returns {import("./model").ModelOutput}
+ */
+function reviewOutput(verdict, reason = "hint") {
+  return {
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: JSON.stringify({ verdict, reason }) }],
+    },
+  };
+}
+
+/** @returns {import("./model").ModelOutput} */
+function passingReview() {
+  return reviewOutput("pass", "The command prints the working directory.");
+}
+
+/** @returns {import("./model").ModelOutput} */
+function readFileRequest() {
+  return {
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          toolName: "read_file",
+          toolUseId: "inspect",
+          input: { filePath: "script.sh" },
+        },
+      ],
+    },
+  };
 }

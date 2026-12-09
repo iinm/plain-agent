@@ -6,20 +6,22 @@ import { callOpenAIResponsesModel } from "./providers/openaiResponses.mjs";
 
 /**
  * @param {import("./model.definition").ModelDefinition} modelDef
+ * @param {{ explicitCaching?: false }} [options]
  * @returns {import("./model").CallModel}
  */
-export function createModelCaller(modelDef) {
+export function createModelCaller(modelDef, { explicitCaching } = {}) {
   const { platform, model } = modelDef;
 
   switch (model.format) {
     case "anthropic":
       return (input) => callAnthropicModel(platform, model.config, input);
     case "gemini": {
-      const modelCaller = createCacheEnabledGeminiModelCaller(
-        platform,
-        model.config,
-      );
-      return (input) => modelCaller(model.config, input);
+      const config =
+        explicitCaching === false
+          ? { ...model.config, explicitCaching }
+          : model.config;
+      const modelCaller = createCacheEnabledGeminiModelCaller(platform, config);
+      return (input) => modelCaller(config, input);
     }
     case "openai-responses":
       return (input) => callOpenAIResponsesModel(platform, model.config, input);

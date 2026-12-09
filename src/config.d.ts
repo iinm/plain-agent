@@ -1,6 +1,6 @@
 import { ClaudeCodePluginRepo } from "./claudeCodePlugin.mjs";
 import { ModelDefinition, PlatformConfig } from "./model.definition";
-import { ToolUsePattern } from "./tool";
+import { DefaultApprovalAction, ToolUsePattern } from "./tool";
 import {
   WebFetchToolCommonOptions,
   WebFetchToolGeminiOptions,
@@ -21,8 +21,8 @@ import {
  * `modelCaller` instead — see `WebFetchToolOptions` in `tools/webFetch.mjs`.
  *
  * `allowedDomains` lists hosts eligible for auto-approval for every provider;
- * a fetch to any other host falls back to `autoApproval.defaultAction` (ask or
- * deny). Matching rules live on `WebFetchToolCommonOptions`. Later config files
+ * a fetch to any other host can require manual approval or be denied.
+ * Matching rules live on `WebFetchToolCommonOptions`. Later config files
  * replace the whole field.
  */
 export type WebFetchToolConfig = WebFetchToolCommonOptions &
@@ -97,7 +97,7 @@ export type AppConfig = {
     patterns?: ToolUsePattern[];
     tests?: AutoApprovalTestCase[];
     maxApprovals?: number;
-    defaultAction?: "deny" | "ask";
+    defaultAction?: DefaultApprovalAction;
     /** Additional absolute paths to allow for auto-approval (outside working directory) */
     allowedPaths?: string[];
     /** Allow access to git-unmanaged files (default: false) */
@@ -128,7 +128,7 @@ export type AppConfig = {
 export type AutoApprovalTestCase = {
   desc: string;
   toolUse: { toolName: string; input?: Record<string, unknown> };
-  expectedAction: "allow" | "deny" | "ask" | null;
+  expectedAction: NonNullable<ToolUsePattern["action"]> | null;
 };
 
 export type MCPServerConfig = {

@@ -36,6 +36,7 @@ import { createAsyncQueue } from "./utils/createAsyncQueue.mjs";
  */
 export function createAgent({
   callModel,
+  reviewCallModel,
   prompt,
   tools,
   toolUseApprover,
@@ -153,18 +154,23 @@ export function createAgent({
     exclusiveToolNames: [switchToSubagentToolName, switchToMainAgentToolName],
   });
 
-  // Pause signal: set by Ctrl-C during agent execution, checked after each tool batch completes
-  let paused = false;
+  let pauseController = new AbortController();
   /** @type {PauseSignal} */
   const pauseSignal = {
-    isPaused: () => paused,
+    get signal() {
+      return pauseController.signal;
+    },
+    isPaused: () => pauseController.signal.aborted,
     reset: () => {
-      paused = false;
+      if (pauseController.signal.aborted) {
+        pauseController = new AbortController();
+      }
     },
   };
 
   const agentLoop = createAgentLoop({
     callModel,
+    reviewCallModel,
     stateManager,
     toolDefs,
     toolExecutor,
@@ -243,9 +249,7 @@ export function createAgent({
       inputQueue.close();
       eventQueue.close();
     },
-    pauseAutoApprove: () => {
-      paused = true;
-    },
+    pauseAutoApprove: () => pauseController.abort(),
     getActiveSubagent: () => {
       const active = subagentManager.getActiveSubagent();
       return active ? { name: active.name } : undefined;

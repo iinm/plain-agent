@@ -1,5 +1,11 @@
 import type { FileAccess, FileTargetPath } from "./fileAccess.mjs";
-import type { MessageContentToolUse } from "./model";
+import type {
+  CallModel,
+  MessageContentToolResult,
+  MessageContentToolUse,
+} from "./model";
+import type { ModelReviewResult } from "./modelReview.mjs";
+import type { ToolExecutor } from "./toolExecutor.mjs";
 
 export type Tool = {
   def: ToolDefinition;
@@ -9,14 +15,15 @@ export type Tool = {
     input: Record<string, unknown>,
   ) => Promise<FileTargetPath>;
   validateInput?: (input: Record<string, unknown>) => Error | undefined;
+  getSandboxMode?: SandboxModeProvider["getSandboxMode"];
   maskApprovalInput?: (
     input: Record<string, unknown>,
   ) => Record<string, unknown>;
   /**
    * Return why this input must not be auto-approved even when an `allow`
    * pattern matches. The decision then falls back to
-   * `autoApproval.defaultAction` (ask or deny), and the reason is sent to the
-   * model. Return `undefined` when there is no restriction.
+   * `autoApproval.defaultAction` (model review can only advise in this case).
+   * Return `undefined` when there is no restriction.
    *
    * Receives the masked input produced by `maskApprovalInput`. A rule that
    * must hold after manual approval belongs in `validateInput` or a config
@@ -81,10 +88,19 @@ export type StructuredToolResultContent =
       mimeType: string;
     };
 
+/**
+ * `allow` auto-approves only when the review passes and file access is
+ * verifiable, and asks otherwise. `ask` always asks, showing the review as a
+ * hint.
+ */
+export type ModelReviewAction = "model_review:allow" | "model_review:ask";
+
+export type DefaultApprovalAction = "deny" | "ask" | ModelReviewAction;
+
 export type ToolUseApproverConfig = {
   patterns: ToolUsePattern[];
   maxApprovals: number;
-  defaultAction: "deny" | "ask";
+  defaultAction: DefaultApprovalAction;
   /** Additional absolute paths to allow for auto-approval (outside working directory) */
   allowedPaths?: string[];
   /** Allow access to git-unmanaged files (default: false) */
@@ -123,7 +139,7 @@ export type ToolUseApproverConfig = {
 export type ApprovalPath = { input: string; resolved?: string };
 
 export type ToolUseDecision = {
-  action: "allow" | "deny" | "ask";
+  action: "allow" | DefaultApprovalAction;
   reason?: string;
   path?: ApprovalPath;
 };
@@ -132,10 +148,44 @@ export type ToolUseCheckResult =
   | ToolUseDecision
   | { action: "path_resolution_error"; reason: string };
 
+export type ManualToolApproval = {
+  callNumber: number;
+  toolName: string;
+  reason?: string;
+  path?: ApprovalPath;
+};
+
+export type ToolBatchApproval =
+  | { action: "allow"; modelReview?: ModelReviewResult }
+  | { action: "deny"; toolResults: MessageContentToolResult[] }
+  | {
+      action: "ask";
+      manualApprovals: ManualToolApproval[];
+      modelReview?: ModelReviewResult;
+    };
+
+export type ToolBatchApprovalContext = {
+  callModel: CallModel;
+  toolDefs: ToolDefinition[];
+  toolExecutor: ToolExecutor;
+  pauseSignal?: AbortSignal;
+};
+
 export type ToolUseApprover = {
+  /**
+   * Decide whether an already validated batch can run automatically.
+   * Automatic calls consume `maxApprovals` only when the batch runs
+   * automatically; a batch that waits for manual approval keeps the count.
+   */
+  approveBatch: (
+    toolUses: MessageContentToolUse[],
+    context: ToolBatchApprovalContext,
+  ) => Promise<ToolBatchApproval>;
   isAllowedToolUse: (
     toolUse: MessageContentToolUse,
   ) => Promise<ToolUseCheckResult>;
+  /** Check read_file against the configured rules and resolved path. Reviews have their own read limit. */
+  canReadForModelReview: (toolUse: MessageContentToolUse) => Promise<boolean>;
   /** Check whether a tool use would be auto-approved without consuming an approval, using sandbox facts when supplied. */
   canAutoApproveToolUse: (
     toolUse: Pick<MessageContentToolUse, "toolName" | "input">,
@@ -147,7 +197,7 @@ export type ToolUseApprover = {
 export type ToolUsePattern = {
   toolName: ValuePattern;
   input?: ObjectPattern;
-  action?: "allow" | "deny" | "ask";
+  action?: ToolUseDecision["action"];
   reason?: string;
 };
 
