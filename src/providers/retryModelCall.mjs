@@ -1,3 +1,4 @@
+import { setTimeout as sleepWithSignal } from "node:timers/promises";
 import { styleText } from "node:util";
 import { noThrow } from "../utils/noThrow.mjs";
 
@@ -31,11 +32,12 @@ export async function retryModelCall(
   label,
   input,
   runAttempt,
-  sleep = defaultSleep,
+  sleep = (milliseconds) => defaultSleep(milliseconds, input.signal),
 ) {
   return await noThrow(async () => {
     let partialOutputSent = false;
     const notify = input.onPartialMessageContent;
+    const { signal } = input;
     /** @type {ModelAttempt} */
     const attempt = {
       onPartialMessageContent:
@@ -44,10 +46,20 @@ export async function retryModelCall(
           partialOutputSent = true;
           notify.call(input, part);
         }),
-      send: (url, init, fetchImpl = fetch) =>
-        runNetworkOperation(() =>
-          fetchImpl(url, { ...init, redirect: "manual" }),
-        ),
+      send: (url, init, fetchImpl = fetch) => {
+        signal?.throwIfAborted();
+        const requestSignal =
+          signal && init.signal
+            ? AbortSignal.any([signal, init.signal])
+            : (signal ?? init.signal);
+        return runNetworkOperation(() =>
+          fetchImpl(url, {
+            ...init,
+            signal: requestSignal,
+            redirect: "manual",
+          }),
+        );
+      },
       readStream,
       rejectResponse,
       retry: (error, options) => {
@@ -57,9 +69,11 @@ export async function retryModelCall(
     let delay = 2000;
 
     for (let attemptNumber = 1; ; attemptNumber++) {
+      signal?.throwIfAborted();
       try {
         return await runAttempt(attempt);
       } catch (error) {
+        signal?.throwIfAborted();
         if (!(error instanceof RetryRequest)) {
           throw error;
         }
@@ -250,7 +264,11 @@ function findRetryableNetworkReason(error, visited = new Set()) {
     : undefined;
 }
 
-/** @param {number} milliseconds */
-async function defaultSleep(milliseconds) {
+/** @param {number} milliseconds @param {AbortSignal} [signal] */
+async function defaultSleep(milliseconds, signal) {
+  if (signal) {
+    await sleepWithSignal(milliseconds, undefined, { signal });
+    return;
+  }
   await new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

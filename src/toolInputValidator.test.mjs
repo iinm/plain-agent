@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { lstatSync } from "node:fs";
 import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -640,6 +641,121 @@ describe("allowGitUnmanagedFiles parameter", () => {
     assertUnsafeReason(reasonBlocked, "Not managed by Git");
   });
 });
+
+describe("findUnsafeToolInput for overlong path names", () => {
+  const MAX_NAME_BYTES = 255;
+  const longestName = "a".repeat(MAX_NAME_BYTES);
+  const overlongName = "a".repeat(MAX_NAME_BYTES + 1);
+
+  it("should skip only names longer than the filesystem limit", {
+    skip: osReportsEnameTooLong(longestName),
+  }, () => {
+    // given: the same overlong name under a git-ignored directory
+    const longest = `node_modules/${longestName}`;
+    const overlong = `node_modules/${overlongName}`;
+    // when:
+    const longestReason = findUnsafeToolInput(longest);
+    const overlongReason = findUnsafeToolInput(overlong);
+    // then:
+    assertUnsafeReason(longestReason, "Not managed by Git");
+    assert.strictEqual(overlongReason, undefined);
+  });
+
+  it("should skip a multi-line script longer than the name limit", () => {
+    // given:
+    const script = ["set -e", `echo ${"x".repeat(300)}`, "git status"].join(
+      "\n",
+    );
+    // when:
+    const reason = findUnsafeToolInput(script);
+    // then:
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should skip a string longer than the total path limit", {
+    skip: !osReportsEnameTooLong(
+      Array.from({ length: 500 }, () => "abcdefghij").join("/"),
+    ),
+  }, () => {
+    // given: many short components whose total exceeds PATH_MAX
+    const arg = Array.from({ length: 500 }, () => "abcdefghij").join("/");
+    // when:
+    const reason = findUnsafeToolInput(arg);
+    // then:
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should skip an absolute path with an overlong component", () => {
+    // given: the overlong component sits after existing directories
+    const arg = `/etc/${overlongName}`;
+    // when:
+    const reason = findUnsafeToolInput(arg);
+    // then: the OS cannot resolve it, so it cannot open a file either
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should skip an overlong component after a missing prefix", () => {
+    // given: the kernel stops at the missing directory before the long name
+    const arg = `--output=/nonexistent-${process.pid}/${overlongName}`;
+    // when:
+    const reason = findUnsafeToolInput(arg);
+    // then:
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should skip an overlong script whose absolute prefix is missing", () => {
+    // given:
+    const arg = `/opt/nonexistent-${process.pid}/${overlongName}`;
+    // when:
+    const reason = findUnsafeToolInput(arg);
+    // then:
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should skip an overlong script whose relative prefix is missing", () => {
+    // given:
+    const arg = `coverage/report && ${"x".repeat(300)}`;
+    // when:
+    const reason = findUnsafeToolInput(arg);
+    // then:
+    assert.strictEqual(reason, undefined);
+  });
+
+  it("should not skip a long name that exists", async () => {
+    // given: a valid file name near the limit that really exists
+    const longName = "a".repeat(200);
+    await mkdir(TEMP_DIR, { recursive: true });
+    await writeFile(path.join(TEMP_DIR, longName), "");
+    // when:
+    const reason = findUnsafeToolInput(path.join(TEMP_DIR, longName));
+    // then: only the OS's ENAMETOOLONG may bypass validation
+    assertUnsafeReason(reason, "Not managed by Git");
+  });
+
+  it("should keep validating short unsafe paths", () => {
+    // given: the change must not weaken ordinary path validation
+    // when:
+    const reason = findUnsafeToolInput("/etc/passwd");
+    // then:
+    assertUnsafeReason(reason, "Outside allowed paths");
+  });
+});
+
+/**
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function osReportsEnameTooLong(filePath) {
+  try {
+    lstatSync(filePath);
+    return false;
+  } catch (error) {
+    return (
+      error instanceof Error &&
+      /** @type {NodeJS.ErrnoException} */ (error).code === "ENAMETOOLONG"
+    );
+  }
+}
 
 /**
  * @param {ReturnType<typeof findUnsafeToolInput>} failure
