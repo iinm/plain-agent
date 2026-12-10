@@ -1,4 +1,8 @@
 version: 2
+multi-ecosystem-groups:
+  docker-images:
+    schedule:
+      interval: weekly
 updates:
   - package-ecosystem: npm
     directory: /
@@ -35,13 +39,15 @@ updates:
       - /sandbox/examples/nodejs-monorepo
       - /sandbox-templates/dind-egress-proxy/gateway
       - /sandbox-templates/dind-egress-proxy/sandbox
-    schedule:
-      interval: weekly
+    patterns:
+      - "*"
+    multi-ecosystem-group: docker-images
     cooldown:
       default-days: 7
   - package-ecosystem: docker-compose
     directory: /sandbox-templates/dind-egress-proxy
-    schedule:
-      interval: weekly
+    patterns:
+      - "*"
+    multi-ecosystem-group: docker-images
     cooldown:
       default-days: 7
