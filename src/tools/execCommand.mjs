@@ -14,6 +14,39 @@ import { noThrow } from "../utils/noThrow.mjs";
 const OUTPUT_MAX_LENGTH = 1024 * 8;
 const OUTPUT_TRUNCATED_LENGTH = 1024 * 2;
 
+/** @returns {Tool["def"]} */
+export function execCommandDefinition() {
+  return {
+    name: "exec_command",
+    description: `Run a command without shell interpretation.
+
+Examples:
+- List directories or find files: fd [".", "./", "--max-depth", "3", "--type", "d", "--hidden"]
+- Search for strings: rg ["--heading", "--line-number", "pattern", "./"]
+- Manage GitHub issues and PRs:
+  Get PR details: gh ["pr", "view", "123", "--json", "title,body,url"]
+  Get PR comment: gh ["api", "--method", "GET", "repos/<owner>/<repo>/pulls/comments/<id>", "--jq", "{user: .user.login, path: .path, line: .line, body: .body}"]
+      `.trim(),
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: {
+          description: "The executable name or path. e.g., rg",
+          type: "string",
+        },
+        args: {
+          description: "Array of arguments to pass to the command.",
+          type: "array",
+          items: {
+            type: "string",
+          },
+        },
+      },
+      required: ["command"],
+    },
+  };
+}
+
 /**
  * @param {ExecCommandConfig=} config
  * @returns {Tool & SandboxModeProvider}
@@ -23,35 +56,7 @@ export function createExecCommandTool(config) {
 
   /** @type {Tool & SandboxModeProvider} */
   return {
-    def: {
-      name: "exec_command",
-      description: `Run a command without shell interpretation.
-
-Examples:
-- List directories or find files: fd [".", "./", "--max-depth", "3", "--type", "d", "--hidden"]
-- Search for strings: rg ["--heading", "--line-number", "pattern", "./"]
-- Manage GitHub issues and PRs:
-  Get PR details: gh ["pr", "view", "123", "--json", "title,body,url"]
-  Get PR comment: gh ["api", "--method", "GET", "repos/<owner>/<repo>/pulls/comments/<id>", "--jq", "{user: .user.login, path: .path, line: .line, body: .body}"]
-      `.trim(),
-      inputSchema: {
-        type: "object",
-        properties: {
-          command: {
-            description: "The executable name or path. e.g., rg",
-            type: "string",
-          },
-          args: {
-            description: "Array of arguments to pass to the command.",
-            type: "array",
-            items: {
-              type: "string",
-            },
-          },
-        },
-        required: ["command"],
-      },
-    },
+    def: execCommandDefinition(),
 
     validateInput: (input) => {
       if (typeof input.command !== "string") {

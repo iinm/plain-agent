@@ -1,10 +1,14 @@
 /**
  * @import { AppConfig } from "./config";
  * @import { ToolUsePattern } from "./tool";
+ * @import { ModelDefinition } from "./model.definition";
  */
 
 /**
  * @typedef {ToolUsePattern & { source?: string }} ToolUsePatternWithSource
+ * @typedef {Pick<AppConfig, "models" | "platforms">} ModelCatalog
+ * @typedef {{name: string, variant: string}} CatalogIdentity
+ * @typedef {(entry: CatalogIdentity) => CatalogIdentity | undefined} ReadCatalogIdentity
  */
 
 import crypto from "node:crypto";
@@ -19,6 +23,11 @@ import {
   TRUSTED_CONFIG_HASHES_DIR,
 } from "./env.mjs";
 import { evalJSONConfig } from "./utils/evalJSONConfig.mjs";
+
+const predefinedConfigPath = path.join(
+  AGENT_ROOT,
+  "config/config.predefined.json",
+);
 
 /**
  * @typedef {Object} LoadAppConfigOptions
@@ -39,7 +48,7 @@ export async function loadAppConfig(options = {}) {
   } = options;
 
   // Always load predefined config
-  const paths = [`${AGENT_ROOT}/config/config.predefined.json`];
+  const paths = [predefinedConfigPath];
 
   if (!skipUserConfig) {
     paths.push(
@@ -70,6 +79,53 @@ export async function loadAppConfig(options = {}) {
 }
 
 /**
+ * Load a model from the built-in catalog and explicit config files. Resolve
+ * names and variants first, then load settings for the selected entries.
+ * @param {string} selector
+ * @param {string[]} configFiles
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {Promise<ModelDefinition>}
+ */
+export async function loadConfiguredModel(
+  selector,
+  configFiles,
+  env = process.env,
+) {
+  /** @type {ModelCatalog} */
+  let catalog = {};
+  for (const source of [predefinedConfigPath, ...configFiles]) {
+    const file = path.resolve(source);
+    const raw = await readConfigFile(file, true);
+    if (!raw) throw new Error(`Config file not found: ${file}`);
+    catalog = mergeModelCatalog(catalog, raw);
+  }
+
+  const selected = findModelDefinition(catalog, selector, (entry) =>
+    readRawIdentity(entry, env),
+  );
+  try {
+    return /** @type {ModelDefinition} */ (evalJSONConfig(selected, env));
+  } catch (error) {
+    throw new Error(
+      "Could not load the selected model settings. Check its config and environment.",
+      {
+        cause: error,
+      },
+    );
+  }
+}
+
+/**
+ * Find a model and apply the matching platform settings.
+ * @param {ModelCatalog} catalog
+ * @param {string} selector
+ * @returns {ModelDefinition}
+ */
+export function resolveModelDefinition(catalog, selector) {
+  return findModelDefinition(catalog, selector, (entry) => entry);
+}
+
+/**
  * Merge a single config file's contents into the accumulated config.
  *
  * Arrays are concatenated with the current `config` items first, so the
@@ -85,8 +141,7 @@ export async function loadAppConfig(options = {}) {
 export function mergeAppConfig(merged, config, source) {
   return {
     model: config.model || merged.model,
-    models: [...(config.models ?? []), ...(merged.models ?? [])],
-    platforms: [...(config.platforms ?? []), ...(merged.platforms ?? [])],
+    ...mergeModelCatalog(merged, config),
     systemPrompt: {
       userPreferences: [
         ...(config.systemPrompt?.userPreferences ?? []),
@@ -179,12 +234,77 @@ export function mergeAppConfig(merged, config, source) {
  * @returns {Promise<AppConfig>}
  */
 export async function loadConfigFile(filePath, skipTrustCheck = false) {
+  const raw = await readConfigFile(filePath, skipTrustCheck);
+  if (!raw) return {};
+  try {
+    return /** @type {AppConfig} */ (evalJSONConfig(raw));
+  } catch (error) {
+    throw new Error(`Failed to parse JSON config at ${filePath}`, {
+      cause: error,
+    });
+  }
+}
+
+/** @param {ModelCatalog} merged @param {ModelCatalog} config */
+function mergeModelCatalog(merged, config) {
+  return {
+    models: [...(config.models ?? []), ...(merged.models ?? [])],
+    platforms: [...(config.platforms ?? []), ...(merged.platforms ?? [])],
+  };
+}
+
+/** @param {ModelCatalog} catalog @param {string} selector @param {ReadCatalogIdentity} readIdentity @returns {ModelDefinition} */
+function findModelDefinition(catalog, selector, readIdentity) {
+  const model = catalog.models?.find((entry) => {
+    const identity = readIdentity(entry);
+    return identity && `${identity.name}+${identity.variant}` === selector;
+  });
+  if (!model)
+    throw new Error(`Model "${selector}" not found in configuration.`);
+  const target = readIdentity(model.platform);
+  if (!target) {
+    throw new Error(
+      `Could not resolve the platform name and variant for model "${selector}".`,
+    );
+  }
+  const platform = catalog.platforms?.find((entry) => {
+    const identity = readIdentity(entry);
+    return (
+      identity?.name === target.name && identity?.variant === target.variant
+    );
+  });
+  if (!platform) {
+    throw new Error(
+      `Platform "${target.name}+${target.variant}" not found in configuration.`,
+    );
+  }
+  return { ...model, platform: { ...model.platform, ...platform } };
+}
+
+/** @param {CatalogIdentity} entry @param {NodeJS.ProcessEnv} env */
+function readRawIdentity({ name, variant }, env) {
+  try {
+    const resolvedName = evalJSONConfig(name, env);
+    const resolvedVariant = evalJSONConfig(variant, env);
+    if (
+      typeof resolvedName === "string" &&
+      typeof resolvedVariant === "string"
+    ) {
+      return { name: resolvedName, variant: resolvedVariant };
+    }
+  } catch {
+    // An unrelated entry may depend on an unset environment variable.
+  }
+}
+
+/** @param {string} filePath @param {boolean} skipTrustCheck @returns {Promise<AppConfig | undefined>} */
+async function readConfigFile(filePath, skipTrustCheck) {
   let content;
   try {
     content = await fs.readFile(filePath, "utf-8");
   } catch (err) {
     if (err instanceof Error && "code" in err && err.code === "ENOENT") {
-      return {};
+      return undefined;
     }
     throw err;
   }
@@ -200,7 +320,7 @@ export async function loadConfigFile(filePath, skipTrustCheck = false) {
           `WARNING: Config file found at '${filePath}' but cannot ask for approval without a TTY. Skipping.`,
         ),
       );
-      return {};
+      return undefined;
     }
 
     const rl = readline.createInterface({
@@ -221,7 +341,7 @@ export async function loadConfigFile(filePath, skipTrustCheck = false) {
 
     if (answer.toLowerCase() !== "y") {
       console.log(styleText("yellow", "Skipping local config file."));
-      return {};
+      return undefined;
     }
 
     await trustConfigHash(hash);
@@ -229,8 +349,7 @@ export async function loadConfigFile(filePath, skipTrustCheck = false) {
 
   try {
     const commentRemovedContent = content.replace(/^ *\/\/.+$/gm, "");
-    const parsed = JSON.parse(commentRemovedContent);
-    return /** @type {AppConfig} */ (evalJSONConfig(parsed));
+    return JSON.parse(commentRemovedContent);
   } catch (err) {
     throw new Error(`Failed to parse JSON config at ${filePath}`, {
       cause: err,

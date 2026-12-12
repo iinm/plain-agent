@@ -60,9 +60,11 @@ Each example below is a complete response for a different batch.
  * `pass` means no risky side effect was found within the verified scope; it does
  * not assert safety. `needs_approval` covers risky effects, unverifiable access,
  * and review failures alike, so the two verdicts are not complementary.
- * @typedef {{ verdict: "pass" | "needs_approval", reason: string }} ModelReviewResult
+ * @typedef {{ verdict: "pass" | "needs_approval", reason: string, failure?: ReviewFailure }} ModelReviewResult
  */
+/** @typedef {"timeout" | "model_error" | "unexpected_tool"} ReviewFailure */
 /** @typedef {{ ok: true, review: ModelReviewResult } | { ok: false, detail: string }} ReviewParseOutcome */
+/** @typedef {{read: MessageContentToolUse, reply: MessageContentToolResult, denied?: boolean}} ReviewFileReply */
 
 /**
  * @typedef {Object} ReviewContext
@@ -70,7 +72,10 @@ Each example below is a complete response for a different batch.
  * @property {ToolDefinition[]} toolDefs
  * @property {ToolExecutor} toolExecutor
  * @property {(read: MessageContentToolUse) => Promise<boolean>} canReadForModelReview
+ * @property {string} [workingDir] - Directory shown to the model
  * @property {boolean} verifyFileReads - Recheck evidence before automatic execution
+ * @property {(verdict: ModelReviewResult["verdict"]) => void} [onModelVerdict] - Reports the model verdict before files are checked again
+ * @property {(file: ReviewFileReply) => void} [onFileReply] - Reports the original read request and its reply after the model receives the reply and responds
  * @property {AbortSignal} [pauseSignal]
  */
 
@@ -105,11 +110,9 @@ async function runReview(context, toolUses, decisions) {
     ? AbortSignal.any([context.pauseSignal, timeout])
     : timeout;
   const interrupted = () =>
-    needsApproval(
-      context.pauseSignal?.aborted
-        ? "Model review was paused."
-        : "Model review timed out.",
-    );
+    context.pauseSignal?.aborted
+      ? needsApproval("Model review was paused.")
+      : needsApproval("Model review timed out.", "timeout");
   if (signal.aborted) return interrupted();
 
   // The deadline also covers file reads that cannot be cancelled mid-operation.
@@ -154,7 +157,7 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
       .map(({ name, description }) => [name, description]),
   );
   const proposal = JSON.stringify({
-    workingDir: process.cwd(),
+    workingDir: context.workingDir ?? process.cwd(),
     toolDescriptions,
     calls,
   });
@@ -172,20 +175,32 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
   const inspectedFiles = [];
   let readAttempts = 0;
   let repairs = 0;
+  /** @type {ReviewFileReply[]} */
+  let fileReplies = [];
   while (true) {
     signal.throwIfAborted();
-    const output = await callModel({
-      messages,
-      tools: readTool ? [readTool] : [],
-      signal,
-    });
+    const output = await noThrow(() =>
+      callModel({
+        messages,
+        tools: readTool ? [readTool] : [],
+        signal,
+      }),
+    );
     signal.throwIfAborted();
     if (output instanceof Error || output.message.role !== "assistant") {
-      return needsApproval("The review model did not respond.");
+      return needsApproval("The review model did not respond.", "model_error");
     }
+    for (const file of fileReplies) context.onFileReply?.(file);
+    fileReplies = [];
 
     const { message } = output;
     const reads = message.content.filter((part) => part.type === "tool_use");
+    if (reads.some(({ toolName }) => toolName !== readFileToolName)) {
+      return needsApproval(
+        "Model requested a tool other than read_file.",
+        "unexpected_tool",
+      );
+    }
     if (reads.length === 0) {
       const parsed = parseReviewResult(textOf(message));
       if (!parsed.ok) {
@@ -200,6 +215,7 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
         continue;
       }
       const review = parsed.review;
+      context.onModelVerdict?.(review.verdict);
       if (review.verdict !== "pass") return review;
       if (context.verifyFileReads) {
         for (const { read, result } of inspectedFiles) {
@@ -232,20 +248,26 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
       return needsApproval("The review reached its file-read limit.");
     }
 
-    const results = [];
     for (const read of reads) {
       if (!readTool) return needsApproval("The review has no file reader.");
       readAttempts++;
       const result = await readReviewFile(context, read, signal);
       if (result instanceof ReviewReadError) {
-        if (result.requiresApproval) return needsApproval(result.message);
-        results.push(readErrorResult(context.toolExecutor, read, result));
+        if (result.kind === "redacted") return needsApproval(result.message);
+        fileReplies.push({
+          read,
+          reply: readErrorResult(toolExecutor, read, result),
+          denied: result.kind === "denied",
+        });
         continue;
       }
       inspectedFiles.push({ read, result });
-      results.push(result);
+      fileReplies.push({ read, reply: result });
     }
-    messages.push(message, { role: "user", content: results });
+    messages.push(message, {
+      role: "user",
+      content: fileReplies.map(({ reply }) => reply),
+    });
   }
 }
 
@@ -256,11 +278,11 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
 class ReviewReadError extends Error {
   /**
    * @param {string} message
-   * @param {boolean} [requiresApproval]
+   * @param {"failed" | "denied" | "redacted"} [kind]
    */
-  constructor(message, requiresApproval = false) {
+  constructor(message, kind = "failed") {
     super(message);
-    this.requiresApproval = requiresApproval;
+    this.kind = kind;
   }
 }
 
@@ -279,6 +301,7 @@ async function readReviewFile(
   if (!(await canReadForModelReview(read))) {
     return new ReviewReadError(
       "The review requested a file read that is not permitted by the auto-approval rules.",
+      "denied",
     );
   }
   signal.throwIfAborted();
@@ -290,7 +313,9 @@ async function readReviewFile(
   const detail = result?.content[0];
   return new ReviewReadError(
     `The reviewer could not read ${JSON.stringify(read.input.filePath)}.${detail?.type === "text" ? ` ${detail.text}` : ""}`,
-    detail?.type === "text" && detail.text === redactedOutputMessage,
+    detail?.type === "text" && detail.text === redactedOutputMessage
+      ? "redacted"
+      : "failed",
   );
 }
 
@@ -405,7 +430,7 @@ function repairMessages(toolExecutor, message, detail) {
   ];
 }
 
-/** @param {string} reason @returns {ModelReviewResult} */
-function needsApproval(reason) {
-  return { verdict: "needs_approval", reason };
+/** @param {string} reason @param {ReviewFailure} [failure] @returns {ModelReviewResult} */
+function needsApproval(reason, failure) {
+  return { verdict: "needs_approval", reason, ...(failure && { failure }) };
 }
