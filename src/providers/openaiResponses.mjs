@@ -37,8 +37,14 @@ export async function callOpenAIResponsesModel(
   /** @type {Awaited<ReturnType<typeof prepareOpenAICodexRequest>> | undefined} */
   let replacementCodexRequest;
   const runAttempt = async (/** @type {ModelAttempt} */ attempt) => {
-    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
-      attempt;
+    const {
+      send,
+      readStream,
+      rejectResponse,
+      onPartialMessageContent,
+      retry,
+      reportUsage,
+    } = attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -203,14 +209,23 @@ export async function callOpenAIResponsesModel(
 
     const reader = response.body.getReader();
 
-    /** @type {OpenAIStreamEvent[]} */
-    const streamEvents = [];
+    /** @type {OpenAIStreamEvent | undefined} */
+    let lastEvent;
     const streamData =
       platformConfig.name === "openai-codex"
         ? readOpenAICodexStreamData(reader)
         : readOpenAIStreamData(reader);
     for await (const streamEvent of readStream(streamData)) {
-      streamEvents.push(streamEvent);
+      lastEvent = streamEvent;
+      if (
+        streamEvent.type === "response.completed" ||
+        streamEvent.type === "response.incomplete" ||
+        streamEvent.type === "response.failed"
+      ) {
+        if (streamEvent.response.usage) reportUsage(streamEvent.response.usage);
+        void reader.cancel().catch(() => {});
+        break;
+      }
       const partialContent =
         convertOpenAIStreamDataToAgentPartialContent(streamEvent);
       if (onPartialMessageContent && partialContent) {
@@ -218,21 +233,16 @@ export async function callOpenAIResponsesModel(
       }
     }
 
-    const lastEvent = streamEvents.at(-1);
     if (lastEvent?.type === "response.failed") {
       throw new Error("OpenAI response failed");
     }
+    if (lastEvent?.type === "response.incomplete") {
+      throw new Error("OpenAI response was incomplete.");
+    }
     if (lastEvent?.type !== "response.completed") {
-      const lastEventSuffix =
-        platformConfig.name === "openai-codex"
-          ? ""
-          : `: lastEvent=${lastEvent?.type ?? "none"}`;
-      return retry(
-        new Error(`OpenAI stream did not complete${lastEventSuffix}`),
-        {
-          explainPartialOutput: true,
-        },
-      );
+      return retry(new Error("OpenAI stream did not complete"), {
+        explainPartialOutput: true,
+      });
     }
 
     try {

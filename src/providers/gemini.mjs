@@ -62,6 +62,7 @@ export function createCacheEnabledGeminiModelCaller(
         rejectResponse,
         onPartialMessageContent,
         retry,
+        reportUsage,
       } = attempt;
       const contents = convertGenericMessageToGeminiFormat(input.messages);
       const tools = convertGenericToolDefinitionToGeminiFormat(
@@ -166,11 +167,48 @@ export function createCacheEnabledGeminiModelCaller(
 
       /** @type {GeminiGeneratedContent[]} */
       const streamContents = [];
+      /** @type {GeminiGeneratedContent["usageMetadata"]} */
+      let metadata;
+      /** @type {ProviderTokenUsage | undefined} */
+      let tokenUsage;
+      let blocked = false;
+      let finished = false;
       let previousPartialContent;
       for await (const streamContent of readStream(
         readGeminiStreamContents(reader),
       )) {
         streamContents.push(streamContent);
+        const blockReason = streamContent.promptFeedback?.blockReason;
+        blocked ||= Boolean(
+          blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED",
+        );
+        const finishReason = streamContent.candidates?.at(0)?.finishReason;
+        finished ||=
+          blocked ||
+          Boolean(finishReason && finishReason !== "FINISH_REASON_UNSPECIFIED");
+        if (streamContent.usageMetadata) {
+          metadata = { ...metadata, ...streamContent.usageMetadata };
+          if (
+            finished &&
+            !tokenUsage &&
+            typeof metadata.promptTokenCount === "number" &&
+            (blocked ||
+              typeof streamContent.usageMetadata.candidatesTokenCount ===
+                "number" ||
+              typeof streamContent.usageMetadata.thoughtsTokenCount ===
+                "number")
+          ) {
+            tokenUsage = {
+              promptTokenCount: metadata.promptTokenCount,
+              cachedContentTokenCount: metadata.cachedContentTokenCount ?? 0,
+              candidatesTokenCount: metadata.candidatesTokenCount ?? 0,
+              toolUsePromptTokenCount: metadata.toolUsePromptTokenCount ?? 0,
+              thoughtsTokenCount: metadata.thoughtsTokenCount ?? 0,
+              totalTokenCount: metadata.totalTokenCount,
+            };
+            reportUsage(tokenUsage);
+          }
+        }
 
         const partialContents =
           convertGeminiStreamContentToAgentPartialContents(
@@ -193,22 +231,8 @@ export function createCacheEnabledGeminiModelCaller(
         });
       }
 
-      /** @type {GeminiGeneratedContent} */
+      if (blocked) throw new Error("Gemini blocked the prompt.");
       const content = convertGeminiStreamContentsToContent(streamContents);
-
-      /** @type {ProviderTokenUsage} */
-      const tokenUsage = {
-        promptTokenCount: content.usageMetadata.promptTokenCount,
-        // nonCachedPromptTokenCount:
-        //   content.usageMetadata.promptTokenCount -
-        //   (content.usageMetadata.cachedContentTokenCount ?? 0),
-        cachedContentTokenCount:
-          content.usageMetadata.cachedContentTokenCount ?? 0,
-        candidatesTokenCount: content.usageMetadata.candidatesTokenCount ?? 0,
-        thoughtsTokenCount: content.usageMetadata.thoughtsTokenCount ?? 0,
-        totalTokenCount: content.usageMetadata.totalTokenCount,
-      };
-
       const message = convertGeminiAssistantMessageToGenericFormat(content);
       if (
         message instanceof GeminiNoCandidateError ||
@@ -220,7 +244,7 @@ export function createCacheEnabledGeminiModelCaller(
       // Create context cache for next request
       if (
         explicitCaching !== false &&
-        props.minCacheableTokenCount < content.usageMetadata.promptTokenCount
+        props.minCacheableTokenCount < (metadata?.promptTokenCount ?? 0)
       ) {
         await updateCache({
           contentsWithoutSystem: [
@@ -511,9 +535,13 @@ function convertGeminiAssistantMessageToGenericFormat(content) {
     );
   }
 
+  if (candidate.finishReason !== "STOP") {
+    throw new Error("Gemini generation did not finish normally.");
+  }
+
   /** @type {AssistantMessage["content"]} */
   const assistantMessageContent = [];
-  for (const part of candidate.content.parts || []) {
+  for (const part of candidate.content?.parts || []) {
     if ("text" in part) {
       if (part.thought) {
         // thought summary
@@ -560,38 +588,25 @@ function convertGeminiStreamContentsToContent(events) {
     throw new Error("No content found");
   }
 
-  /** @type {GeminiGeneratedContent} */
-  const mergedContent = {
-    ...firstContent,
-    // avoid side effects of mutating the original object
-    candidates: (firstContent.candidates || []).map((candidate) => ({
-      ...candidate,
-      content: {
-        ...candidate.content,
-        parts: [...(candidate.content.parts || [])],
-      },
-    })),
-  };
+  /** @type {GeminiGeneratedContent & { candidates: NonNullable<GeminiGeneratedContent["candidates"]> }} */
+  const mergedContent = { ...firstContent, candidates: [] };
 
-  for (let i = 1; i < events.length; i++) {
-    const event = events[i];
-    if (event.candidates?.length) {
-      const candidate = event.candidates.at(0);
-      if (candidate?.content.parts?.length) {
-        mergedContent.candidates?.[0].content.parts?.push(
-          ...candidate.content.parts,
-        );
-      }
-      if (candidate?.finishReason && mergedContent.candidates?.[0]) {
-        mergedContent.candidates[0].finishReason = candidate.finishReason;
-      }
-      if (candidate?.finishMessage && mergedContent.candidates?.[0]) {
-        mergedContent.candidates[0].finishMessage = candidate.finishMessage;
-      }
-    }
-
-    if (event.usageMetadata.totalTokenCount) {
-      mergedContent.usageMetadata = event.usageMetadata;
+  for (const event of events) {
+    const candidate = event.candidates?.at(0);
+    const current = mergedContent.candidates.at(0);
+    if (candidate && !current) {
+      mergedContent.candidates.push({
+        ...candidate,
+        content: {
+          ...candidate.content,
+          parts: [...(candidate.content?.parts ?? [])],
+        },
+      });
+    } else if (candidate && current) {
+      current.content.parts?.push(...(candidate.content?.parts ?? []));
+      if (candidate.finishReason) current.finishReason = candidate.finishReason;
+      if (candidate.finishMessage)
+        current.finishMessage = candidate.finishMessage;
     }
   }
 
@@ -607,13 +622,13 @@ function convertGeminiStreamContentToAgentPartialContents(
   event,
   previousPartialContent,
 ) {
-  const candiate = event.candidates?.at(0);
+  const candidate = event.candidates?.at(0);
   /** @type {PartialMessageContent[]} */
   const partialMessageContents = [];
-  if (candiate?.content.parts?.length) {
+  if (candidate?.content?.parts?.length) {
     /** @type {string | undefined} */
     let previousPartType = previousPartialContent?.type;
-    for (const part of candiate.content.parts) {
+    for (const part of candidate.content.parts) {
       const partType =
         "text" in part ? (part.thought ? "thinking" : "text") : "tool_use";
 

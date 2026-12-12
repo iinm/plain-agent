@@ -507,8 +507,20 @@ export async function main(argv = process.argv) {
 
   /** @param {CallModel} callModel @returns {CallModel} */
   const withCostTracking = (callModel) => async (input) => {
-    const output = await callModel(input);
-    if (!(output instanceof Error) && output.providerTokenUsage) {
+    let usageReported = false;
+    const output = await callModel({
+      ...input,
+      onUsage(usage) {
+        usageReported = true;
+        costTracker.recordUsage(usage);
+        input.onUsage?.(usage);
+      },
+    });
+    if (
+      !usageReported &&
+      !(output instanceof Error) &&
+      output.providerTokenUsage
+    ) {
       costTracker.recordUsage(output.providerTokenUsage);
     }
     return output;

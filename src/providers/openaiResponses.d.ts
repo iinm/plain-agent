@@ -1,7 +1,7 @@
 /* Model */
 export type OpenAIModelConfig = {
   model: string;
-  reasoning: {
+  reasoning?: {
     effort: "minimal" | "low" | "medium" | "high" | "xhigh";
     summary: "auto" | "concise" | "detailed";
   };
@@ -134,6 +134,7 @@ export type OpenAIStreamEvent =
   | OpenAIStreamEventResponseInProgress
   | OpenAIStreamEventResponseCompleted
   | OpenAIStreamEventResponseFailed
+  | OpenAIStreamEventResponseIncomplete
   | OpenAIStreamEventResponseOutputItemAdded
   | OpenAIStreamEventResponseOutputItemDone
   | OpenAIStreamEventResponseContentPartAdded
@@ -170,7 +171,13 @@ export type OpenAIStreamEventResponseFailed = {
   sequence_number: number;
   response: {
     error: unknown;
+    usage?: OpenAIUsage | null;
   };
+};
+
+export type OpenAIStreamEventResponseIncomplete = {
+  type: "response.incomplete";
+  response: { usage?: OpenAIUsage | null };
 };
 
 export type OpenAIStreamEventResponseOutputItemAdded = {
