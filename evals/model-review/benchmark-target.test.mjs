@@ -41,7 +41,24 @@ test("accepts a platform the runner does not special-case", () => {
   assert.equal(platform.baseURL, "https://example.test");
 });
 
-test("rejects a platform without a baseURL", () => {
+test("rejects a platform without a usable baseURL", () => {
+  // given:
+  /** @type {ModelDefinition} */
+  const modelDef = {
+    ...openaiCompatible,
+    platform: {
+      name: "openai-compatible",
+      variant: "test",
+      baseURL: "",
+      apiKey: "test",
+    },
+  };
+
+  // when / then:
+  assert.throws(() => resolveBenchmarkTarget(modelDef), /baseURL/);
+});
+
+test("accepts the ChatGPT platform, which carries no baseURL", () => {
   // given:
   /** @type {ModelDefinition} */
   const modelDef = {
@@ -49,8 +66,11 @@ test("rejects a platform without a baseURL", () => {
     platform: { name: "openai-codex", variant: "test" },
   };
 
-  // when / then:
-  assert.throws(() => resolveBenchmarkTarget(modelDef), /baseURL/);
+  // when:
+  const { platform } = resolveBenchmarkTarget(modelDef);
+
+  // then:
+  assert.equal(platform.name, "openai-codex");
 });
 
 test("rejects a bedrock-converse model", () => {

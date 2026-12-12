@@ -71,12 +71,15 @@ async function main() {
     PLAIN_AGENT_SESSION_ID: runId,
   });
   const { platform, model } = resolveBenchmarkTarget(modelDef);
-  const baseURL = benchmarkBaseURL(platform.baseURL);
+  const target =
+    "baseURL" in platform && platform.baseURL
+      ? { ...platform, baseURL: benchmarkBaseURL(platform.baseURL) }
+      : platform;
   const pricing = values.pricing
     ? await readPricing(values.pricing)
     : configuredPricing(model.format, modelDef.cost);
   const callModel = createModelCaller(
-    { ...modelDef, platform: { ...platform, baseURL } },
+    { ...modelDef, platform: target },
     { explicitCaching: false },
   );
   const base =

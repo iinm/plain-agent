@@ -1,17 +1,15 @@
 /** @import { ModelConfig, ModelDefinition, PlatformConfig } from "../../src/model.definition" */
 
 /** @typedef {Exclude<ModelConfig, { format: "bedrock-converse" }>} UsageReportingModelConfig */
-// The runtime `"baseURL" in platform` check is the source of truth; this alias
-// only narrows the returned type.
-/** @typedef {Exclude<PlatformConfig, { name: "openai-codex" }>} PlatformWithBaseURL */
-/** @typedef {{ platform: PlatformWithBaseURL, model: UsageReportingModelConfig }} BenchmarkTarget */
+/** @typedef {{ platform: PlatformConfig, model: UsageReportingModelConfig }} BenchmarkTarget */
 
 /**
  * Return the platform settings and model a benchmark run can use.
  *
  * The gate checks capabilities rather than platform names so that a new
  * provider works without updating the benchmark. Authentication and
- * platform-specific request handling belong to the model caller.
+ * platform-specific request handling belong to the model caller. The ChatGPT
+ * provider has no baseURL because it always calls a fixed endpoint.
  *
  * @param {ModelDefinition} modelDef
  * @returns {BenchmarkTarget}
@@ -22,10 +20,13 @@ export function resolveBenchmarkTarget({ platform, model }) {
       "The benchmark does not support bedrock-converse because it does not report usage.",
     );
   }
-  if (!("baseURL" in platform) || !platform.baseURL) {
+  if (
+    platform.name !== "openai-codex" &&
+    (!("baseURL" in platform) || !platform.baseURL)
+  ) {
     throw new Error("Set the selected platform's baseURL in the config file.");
   }
-  return /** @type {BenchmarkTarget} */ ({ platform, model });
+  return { platform, model };
 }
 
 /**

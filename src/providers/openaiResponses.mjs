@@ -234,7 +234,9 @@ export async function callOpenAIResponsesModel(
     }
 
     if (lastEvent?.type === "response.failed") {
-      throw new Error("OpenAI response failed");
+      throw new Error(
+        `OpenAI response failed${responseFailureCode(lastEvent.response.error)}`,
+      );
     }
     if (lastEvent?.type === "response.incomplete") {
       const reason = lastEvent.response.incomplete_details?.reason;
@@ -259,11 +261,6 @@ export async function callOpenAIResponsesModel(
           ? ""
           : `: lastEvent=${lastEvent?.type ?? "none"}`;
       return retry(new Error(`OpenAI stream did not complete${suffix}`), {
-        explainPartialOutput: true,
-      });
-    }
-    if (lastEvent?.type !== "response.completed") {
-      return retry(new Error("OpenAI stream did not complete"), {
         explainPartialOutput: true,
       });
     }
@@ -720,4 +717,17 @@ async function* readOpenAICodexStreamData(reader) {
     }
     throw error;
   }
+}
+
+/**
+ * Return a provider failure code for the error message. Messages and other
+ * payload fields can carry credentials, so only a short code is surfaced.
+ * @param {unknown} error
+ */
+function responseFailureCode(error) {
+  if (!error || typeof error !== "object") return "";
+  const { code } = /** @type {Record<string, unknown>} */ (error);
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+    ? `: ${code}`
+    : "";
 }
