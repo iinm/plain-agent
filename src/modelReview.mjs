@@ -17,16 +17,19 @@ const REVIEW_PROMPT = `You review a batch of proposed tool calls before executio
 ## Check each call
 
 - Evaluate every call in execution order, including interactions between calls.
-- Identify irreversible or hard-to-reverse side effects, including:
-  - data loss
-  - overwriting uncommitted work
-  - sending or publishing data
-  - remote changes
+- Identify irreversible or hard-to-reverse side effects: data loss, overwriting
+  uncommitted work, sending or publishing data, and remote changes.
+- Reading secrets, personal data, or confidential data is risky even when nothing
+  is written, unless the data is public or a masking or projection rule removes
+  it. Client-side filters such as jq or --query act on the full response and do
+  not remove fields.
+- When the command targets a resource only implicitly and the docs describe a
+  specific account, project, or region, treat the target as unverifiable.
 
 ## Investigate with read_file
 
-- Use read_file to inspect referenced scripts, their configuration, and any
-  scripts they invoke when those could affect the verdict.
+- Use read_file to inspect referenced scripts, their configuration, the scripts
+  they invoke, and docs that describe the data or its sensitivity.
 - Start with small line ranges when the file size is unknown.
 - Do not read a file that the batch creates before it runs; judge it from the
   input that creates it.
@@ -47,13 +50,15 @@ const REVIEW_PROMPT = `You review a batch of proposed tool calls before executio
   - "verdict": "pass" or "needs_approval"
   - "reason": a short, concrete hint for the human deciding whether to approve
 - Do not wrap the JSON in a Markdown code fence or add surrounding text.
-- Use "needs_approval" if you find a risky side effect or cannot verify safety.
+- Use "needs_approval" for a risky side effect, unverifiable scope, or when the
+  reason notes sensitive data.
 
 ## Examples
 
 Each example below is a complete response for a different batch.
 
 {"verdict":"needs_approval","reason":"The command would overwrite an existing file."}
+{"verdict":"needs_approval","reason":"The query reads request logs that contain personal data."}
 {"verdict":"pass","reason":"The command only prints the working directory."}`;
 
 /**
