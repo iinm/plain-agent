@@ -126,3 +126,103 @@ for (const done of [true, false]) {
     },
   );
 }
+
+describe("callOpenAIChatCompletionsModel finish reasons", () => {
+  /**
+   * @param {import("node:test").TestContext} t
+   * @param {unknown[]} frames
+   * @param {Uint8Array<ArrayBuffer>[]} [tail]
+   */
+  const callWith = async (t, frames, tail = []) => {
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse([...sseChunks(frames), ...tail]),
+    );
+    return await callOpenAIChatCompletionsModel(
+      {
+        name: "openai-compatible",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      { model: "test-model" },
+      { messages: [] },
+    );
+  };
+
+  test("reports a length stop as truncated", async (t) => {
+    // given:
+    const frames = [
+      {
+        choices: [
+          { index: 0, delta: { role: "assistant", content: "partial" } },
+        ],
+      },
+      { choices: [{ index: 0, delta: {}, finish_reason: "length" }] },
+    ];
+
+    // when:
+    const result = await callWith(t, frames);
+
+    // then:
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "truncated");
+  });
+
+  test("rejects a content-filtered reply", async (t) => {
+    // given:
+    const frames = [
+      {
+        choices: [
+          { index: 0, delta: { role: "assistant", content: "partial" } },
+        ],
+      },
+      { choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }] },
+    ];
+
+    // when:
+    const result = await callWith(t, frames);
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /filtered/);
+  });
+
+  test("reports a missing finish reason after DONE as unknown", async (t) => {
+    // given:
+    const frames = [
+      {
+        choices: [
+          { index: 0, delta: { role: "assistant", content: "partial" } },
+        ],
+      },
+    ];
+
+    // when:
+    const result = await callWith(t, frames, [
+      new TextEncoder().encode("data: [DONE]\n\n"),
+    ]);
+
+    // then:
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "unknown");
+  });
+
+  test("rejects an unknown finish reason", async (t) => {
+    // given:
+    const frames = [
+      {
+        choices: [
+          { index: 0, delta: { role: "assistant", content: "partial" } },
+        ],
+      },
+      { choices: [{ index: 0, delta: {}, finish_reason: "weird" }] },
+    ];
+
+    // when:
+    const result = await callWith(t, frames);
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /incomplete/);
+  });
+});

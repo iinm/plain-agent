@@ -20,6 +20,8 @@ export type ModelInput = {
 export type ModelOutput = {
   message: Message;
   providerTokenUsage?: ProviderTokenUsage;
+  /** Set when the provider stopped before the response was complete. */
+  incomplete?: "truncated" | "unknown";
 };
 
 export type ProviderTokenUsage = Record<

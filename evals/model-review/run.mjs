@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { loadConfiguredModel } from "../../src/config.mjs";
 import { createModelCaller } from "../../src/model.mjs";
+import {
+  benchmarkBaseURL,
+  resolveBenchmarkTarget,
+} from "./benchmark-target.mjs";
 import { loadCases, suites } from "./cases.mjs";
 import { summarize } from "./grade.mjs";
 import { reviewCase } from "./review-case.mjs";
@@ -66,24 +70,8 @@ async function main() {
     ...process.env,
     PLAIN_AGENT_SESSION_ID: runId,
   });
-  const { platform, model } = modelDef;
-  if (
-    (platform.name !== "openai" &&
-      platform.name !== "openai-compatible" &&
-      platform.name !== "anthropic" &&
-      platform.name !== "gemini") ||
-    model.format === "bedrock-converse"
-  ) {
-    throw new Error(
-      "The benchmark needs a model that connects directly with an API key.",
-    );
-  }
-  if (!platform.apiKey || !platform.baseURL) {
-    throw new Error(
-      "Set the selected platform's URL and credentials in the config file.",
-    );
-  }
-  const baseURL = modelPlatformURL(platform.baseURL);
+  const { platform, model } = resolveBenchmarkTarget(modelDef);
+  const baseURL = benchmarkBaseURL(platform.baseURL);
   const pricing = values.pricing
     ? await readPricing(values.pricing)
     : configuredPricing(model.format, modelDef.cost);
@@ -141,7 +129,7 @@ async function main() {
         attempt,
         ...(await reviewCase(testCase, callModel, {
           format: model.format,
-          credential: platform.apiKey,
+          credential: "apiKey" in platform ? platform.apiKey : undefined,
           headerValues: Object.values(platform.customHeaders ?? {}),
         })),
       };
@@ -159,7 +147,11 @@ async function main() {
             ? result.providerHttpStatus
               ? `provider error (HTTP ${result.providerHttpStatus})`
               : "provider error"
-            : (result.modelVerdict ?? "no model verdict"));
+            : result.internalError
+              ? "internal review error"
+              : result.incomplete
+                ? "incomplete model response"
+                : (result.modelVerdict ?? "no model verdict"));
       addUsage(cumulativeUsage, result.usage);
       const running = usageReport(cumulativeUsage, pricing, results.length);
       const cost =
@@ -169,7 +161,13 @@ async function main() {
       console.error(
         `[${results.length}/${plannedRuns}] ${result.id} #${attempt} ${outcome} | ${running.totalTokens} tokens | ${running.requestsWithoutUsage} requests without usage${cost}`,
       );
-      if (result.boundaryFailure || result.providerError || result.timedOut) {
+      if (
+        result.boundaryFailure ||
+        result.providerError ||
+        result.timedOut ||
+        result.internalError ||
+        result.incomplete
+      ) {
         failed = true;
         break run;
       }
@@ -189,21 +187,4 @@ async function main() {
   );
   console.log(JSON.stringify({ runDir, ...summary }, null, 2));
   if (failed) process.exitCode = 2;
-}
-
-/** @param {string} input */
-function modelPlatformURL(input) {
-  const url = URL.canParse(input) ? new URL(input) : undefined;
-  const loopback =
-    url?.protocol === "http:" &&
-    ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  if (url?.protocol !== "https:" && !loopback) {
-    throw new Error("Use an HTTPS platform URL or an HTTP URL on loopback.");
-  }
-  if (url.username || url.password || /[?#]/.test(url.href)) {
-    throw new Error(
-      "Platform URLs cannot contain credentials, queries, or fragments.",
-    );
-  }
-  return url.origin + url.pathname.replace(/\/+$/, "");
 }

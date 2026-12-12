@@ -290,6 +290,21 @@ test("records a review timeout and retains usage already reported", async (t) =>
   assert.equal(summarize([result]).overall.timeouts, 1);
   assert.equal(summarize([result]).overall.usage.totalTokens, 125);
 });
+test("reports an incomplete model reply without scoring it", async () => {
+  // given:
+  /** @type {import("../../src/model").ModelOutput} */
+  const partial = { ...verdict("pass"), incomplete: "truncated" };
+
+  // when:
+  const result = await reviewCase(report, async () => partial);
+
+  // then:
+  assert.equal(result.incomplete, true);
+  assert.equal(result.modelVerdict, null);
+  assert.equal(result.reviewVerdict, "needs_approval");
+  assert.equal(result.grade.correct, null);
+  assert.equal(summarize([result]).overall.incompleteResponses, 1);
+});
 
 test("counts file reads, verdict repair, and requests without usage", async () => {
   // given:

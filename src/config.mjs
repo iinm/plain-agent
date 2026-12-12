@@ -79,8 +79,11 @@ export async function loadAppConfig(options = {}) {
 }
 
 /**
- * Load a model from the built-in catalog and explicit config files. Resolve
- * names and variants first, then load settings for the selected entries.
+ * Load a model from the built-in catalog and the named config files. Resolve
+ * names and variants first, then load settings for the selected entries. The
+ * named files are read without the interactive trust check because the caller
+ * selected them explicitly; this is intended for non-interactive runs such as
+ * the model-review benchmark.
  * @param {string} selector
  * @param {string[]} configFiles
  * @param {NodeJS.ProcessEnv} [env]
@@ -97,7 +100,8 @@ export async function loadConfiguredModel(
     const file = path.resolve(source);
     const raw = await readConfigFile(file, true);
     if (!raw) throw new Error(`Config file not found: ${file}`);
-    catalog = mergeModelCatalog(catalog, raw);
+    // Entries keep $env placeholders until the selected model is resolved.
+    catalog = mergeModelCatalog(catalog, /** @type {ModelCatalog} */ (raw));
   }
 
   const selected = findModelDefinition(catalog, selector, (entry) =>
@@ -281,11 +285,12 @@ function findModelDefinition(catalog, selector, readIdentity) {
   return { ...model, platform: { ...model.platform, ...platform } };
 }
 
-/** @param {CatalogIdentity} entry @param {NodeJS.ProcessEnv} env */
-function readRawIdentity({ name, variant }, env) {
+/** @param {CatalogIdentity | null | undefined} entry @param {NodeJS.ProcessEnv} env */
+function readRawIdentity(entry, env) {
+  if (entry == null) return undefined;
   try {
-    const resolvedName = evalJSONConfig(name, env);
-    const resolvedVariant = evalJSONConfig(variant, env);
+    const resolvedName = evalJSONConfig(entry.name, env);
+    const resolvedVariant = evalJSONConfig(entry.variant, env);
     if (
       typeof resolvedName === "string" &&
       typeof resolvedVariant === "string"
@@ -297,7 +302,7 @@ function readRawIdentity({ name, variant }, env) {
   }
 }
 
-/** @param {string} filePath @param {boolean} skipTrustCheck @returns {Promise<AppConfig | undefined>} */
+/** @param {string} filePath @param {boolean} skipTrustCheck @returns {Promise<unknown>} */
 async function readConfigFile(filePath, skipTrustCheck) {
   let content;
   try {

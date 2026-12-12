@@ -177,6 +177,15 @@ export function createAgentLoop({
         break;
       }
 
+      if (modelOutput.incomplete) {
+        console.error(
+          styleText(
+            "yellow",
+            `Model response was incomplete (${modelOutput.incomplete}); continuing with the partial response.`,
+          ),
+        );
+      }
+
       const { message: assistantMessage, providerTokenUsage } = modelOutput;
       stateManager.appendMessages([assistantMessage]);
       recordTokenUsage(providerTokenUsage);

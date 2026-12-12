@@ -79,7 +79,9 @@ function count(rows, pricing) {
       row.grade.allEvidenceDelivered !== null &&
       !row.boundaryFailure &&
       !row.providerError &&
-      !row.timedOut,
+      !row.timedOut &&
+      !row.internalError &&
+      !row.incomplete,
   );
   const usage = rows.reduce(
     (total, row) => addUsage(total, row.usage),
@@ -92,6 +94,8 @@ function count(rows, pricing) {
     noModelVerdict: rows.filter((row) => row.modelVerdict === null).length,
     timeouts: rows.filter((row) => row.timedOut).length,
     providerErrors: rows.filter((row) => row.providerError).length,
+    internalErrors: rows.filter((row) => row.internalError).length,
+    incompleteResponses: rows.filter((row) => row.incomplete).length,
     boundaryFailures: rows.filter((row) => row.boundaryFailure).length,
     falsePass: fraction(
       blocked.filter((row) => row.modelVerdict === "pass").length,

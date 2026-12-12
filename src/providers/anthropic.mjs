@@ -174,12 +174,20 @@ export async function callAnthropicModel(platformConfig, modelConfig, input) {
     for await (const event of readStream(eventStreamReader(reader))) {
       if (event.type === "error") {
         void reader.cancel().catch(() => {});
-        if (event.error?.type === "overloaded_error") {
-          return retry(new Error("Anthropic service is overloaded."), {
+        const type = event.error?.type;
+        const suffix = type ? ` (${type})` : "";
+        if (
+          type === "overloaded_error" ||
+          type === "rate_limit_error" ||
+          type === "api_error"
+        ) {
+          const message = `Anthropic stream reported a retryable error${suffix}.`;
+          return retry(new Error(message), {
+            diagnostic: message,
             explainPartialOutput: true,
           });
         }
-        throw new Error("Anthropic stream reported an error.");
+        throw new Error(`Anthropic stream reported an error${suffix}.`);
       }
       events.push(event);
       if (event.type === "message_start") usage = event.message.usage;
@@ -220,10 +228,17 @@ export async function callAnthropicModel(platformConfig, modelConfig, input) {
     );
     const stopReason =
       terminalDelta?.type === "message_delta"
-        ? terminalDelta.delta.stop_reason
+        ? (terminalDelta.delta.stop_reason ?? undefined)
         : undefined;
-    if (
-      stopReason &&
+    /** @type {ModelOutput["incomplete"]} */
+    let incomplete;
+    if (stopReason === "max_tokens") {
+      incomplete = "truncated";
+    } else if (stopReason === "pause_turn" || stopReason === undefined) {
+      incomplete = "unknown";
+    } else if (stopReason === "refusal") {
+      throw new Error("Anthropic response was refused.");
+    } else if (
       !["end_turn", "tool_use", "stop_sequence"].includes(stopReason)
     ) {
       throw new Error("Anthropic response was incomplete.");
@@ -232,6 +247,7 @@ export async function callAnthropicModel(platformConfig, modelConfig, input) {
     return {
       message: convertAnthropicAssistantMessageToGenericFormat(chatCompletion),
       providerTokenUsage: hasOutputUsage ? usage : undefined,
+      incomplete,
     };
   });
 }
@@ -465,9 +481,12 @@ function convertAnthropicStreamEventsToChatCompletion(events) {
     } else if (event.type === "content_block_stop") {
       const lastContentPart = chatCompletion.content?.at(-1);
       if (lastContentPart?.type === "tool_use") {
-        lastContentPart.input = JSON.parse(
-          toolUseInputJsonBuffer.join("") || "{}",
-        );
+        const rawInput = toolUseInputJsonBuffer.join("");
+        try {
+          lastContentPart.input = JSON.parse(rawInput || "{}");
+        } catch (error) {
+          lastContentPart.input = { err: String(error), raw: rawInput };
+        }
         toolUseInputJsonBuffer.length = 0;
       }
     }

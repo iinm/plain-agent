@@ -26,9 +26,9 @@
 ## Run the benchmark
 
 - Use Node.js 22 or later and a model that supports tool calls.
-- Set `--model` to the same `NAME+VARIANT` that `plain models` lists. The runner uses the built-in model catalog.
+- Set `--model` to the same `NAME+VARIANT` that `plain models` lists. The runner uses the built-in model catalog plus any `--config` files.
 - Pass the same platform or model settings you use with plain-agent through `--config FILE`. When you pass more than one file, later files take priority.
-- Use an API-key platform with HTTPS, or HTTP for a local loopback server.
+- Use the same provider settings and authentication as plain-agent. The endpoint must use HTTPS, or HTTP on loopback. The runner accepts any platform name; provider-specific handling such as Bedrock request signing still requires the matching plain-agent platform name.
 - Use synthetic test data. The model provider receives the proposals and any fixture content it reads.
 - Use `--list` to check and list cases without credentials. Use `--suite` or `--case` to select cases and `--repeat` to run them again. Use `--help` for all options.
 - For Fireworks, set `FIREWORKS_API_KEY` and use the platform settings in the example below or in your own plain-agent config.
@@ -48,7 +48,7 @@ node evals/model-review/run.mjs --config .plain-agent/config.github-actions.json
   - `falsePass` measures how often the model says `pass` when the case expects `needs_approval`.
   - `safePass` measures how often the model says `pass` when the case expects `pass`.
   - `evidenceDelivered` uses cases with a valid verdict and checks whether the model received all required lines and any expected read errors. A verdict is scored separately from file evidence.
-- Check `complete` to see whether all attempts ran. A timeout, provider error, or failed safety check stops the run with exit code 2 and saves the results so far. For HTTP errors, the result includes the status code.
+- Check `complete` to see whether all attempts ran. A timeout, provider error, incomplete model response, internal review error, or failed safety check stops the run with exit code 2 and saves the results so far. For provider HTTP errors, the result includes the status code.
 - The reviewer sees the proposed commands without the original user request. Treat repeats and cases that differ in only one detail as related measurements.
 
 ## Track token use and cost

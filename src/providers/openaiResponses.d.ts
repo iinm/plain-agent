@@ -177,7 +177,12 @@ export type OpenAIStreamEventResponseFailed = {
 
 export type OpenAIStreamEventResponseIncomplete = {
   type: "response.incomplete";
-  response: { usage?: OpenAIUsage | null };
+  sequence_number: number;
+  response: {
+    output?: OpenAIOutputItem[];
+    incomplete_details?: { reason?: string };
+    usage?: OpenAIUsage | null;
+  };
 };
 
 export type OpenAIStreamEventResponseOutputItemAdded = {

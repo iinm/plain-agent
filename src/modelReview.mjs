@@ -62,7 +62,7 @@ Each example below is a complete response for a different batch.
  * and review failures alike, so the two verdicts are not complementary.
  * @typedef {{ verdict: "pass" | "needs_approval", reason: string, failure?: ReviewFailure }} ModelReviewResult
  */
-/** @typedef {"timeout" | "model_error" | "unexpected_tool"} ReviewFailure */
+/** @typedef {"timeout" | "model_error" | "unexpected_tool" | "internal_error" | "incomplete"} ReviewFailure */
 /** @typedef {{ ok: true, review: ModelReviewResult } | { ok: false, detail: string }} ReviewParseOutcome */
 /** @typedef {{read: MessageContentToolUse, reply: MessageContentToolResult, denied?: boolean}} ReviewFileReply */
 
@@ -127,7 +127,10 @@ async function runReview(context, toolUses, decisions) {
     ]);
     if (signal.aborted) return interrupted();
     return result instanceof Error
-      ? needsApproval("The model review could not be completed.")
+      ? needsApproval(
+          "The model review could not be completed.",
+          "internal_error",
+        )
       : result;
   } finally {
     signal.removeEventListener("abort", onAbort);
@@ -190,11 +193,27 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
     if (output instanceof Error || output.message.role !== "assistant") {
       return needsApproval("The review model did not respond.", "model_error");
     }
+    if (output.incomplete) {
+      return needsApproval(
+        "The review model returned an incomplete response.",
+        "incomplete",
+      );
+    }
     for (const file of fileReplies) context.onFileReply?.(file);
     fileReplies = [];
 
     const { message } = output;
     const reads = message.content.filter((part) => part.type === "tool_use");
+    if (
+      reads.some(
+        ({ toolName }) => typeof toolName !== "string" || toolName.length === 0,
+      )
+    ) {
+      return needsApproval(
+        "The review model returned a tool request without a tool name.",
+        "model_error",
+      );
+    }
     if (reads.some(({ toolName }) => toolName !== readFileToolName)) {
       return needsApproval(
         "Model requested a tool other than read_file.",
@@ -253,6 +272,9 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
       readAttempts++;
       const result = await readReviewFile(context, read, signal);
       if (result instanceof ReviewReadError) {
+        // A denied read returns to the model, as in production auto-approval, so
+        // it can decide whether the missing file changes the verdict. A redacted
+        // read would repeat on retry, so it requires manual approval.
         if (result.kind === "redacted") return needsApproval(result.message);
         fileReplies.push({
           read,

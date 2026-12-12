@@ -193,6 +193,7 @@ function recursivelySumValues(obj, path, result) {
  * @returns {CostSummary}
  */
 export function calculateCostFromConfig(aggregated, config) {
+  const prices = config?.prices;
   /** @type {Record<string, TokenBreakdown>} */
   const breakdown = Object.create(null);
   let totalCost = 0;
@@ -200,11 +201,11 @@ export function calculateCostFromConfig(aggregated, config) {
   for (const [key, tokens] of Object.entries(aggregated)) {
     breakdown[key] = Object.freeze({ tokens, cost: undefined });
 
-    if (!config || !Object.hasOwn(config.prices, key)) {
+    if (!prices || !Object.hasOwn(prices, key)) {
       continue;
     }
 
-    const costValue = config.prices[key];
+    const costValue = prices[key];
     const unitSize = parseUnit(config.unit);
 
     if (typeof costValue !== "number") {
@@ -221,7 +222,7 @@ export function calculateCostFromConfig(aggregated, config) {
   return Object.freeze({
     currency: config?.currency ?? "USD",
     unit: config?.unit ?? "1M",
-    totalCost: config?.prices ? totalCost : undefined,
+    totalCost: prices ? totalCost : undefined,
     breakdown: { ...breakdown },
   });
 }

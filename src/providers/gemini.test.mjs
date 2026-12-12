@@ -54,6 +54,121 @@ for (const blocked of [false, true]) {
     },
   );
 }
+test("reports a MAX_TOKENS Gemini reply as truncated", async (t) => {
+  // given: a reply that stopped at the output limit
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: "partial" }] },
+              finishReason: "MAX_TOKENS",
+            },
+          ],
+        })}\r\n\r\n`,
+      ),
+  );
+  const config = { model: "test-model", explicitCaching: false };
+  const call = createCacheEnabledGeminiModelCaller(
+    {
+      name: "gemini",
+      variant: "test",
+      baseURL: "https://example.test",
+      apiKey: "test",
+    },
+    config,
+  );
+
+  // when:
+  const result = await call(config, { messages: [] });
+
+  // then:
+  assert.ok(!(result instanceof Error));
+  assert.equal(result.incomplete, "truncated");
+});
+
+test("rejects a Gemini reply stopped by safety filters", async (t) => {
+  // given:
+  const fetchMock = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [] },
+              finishReason: "SAFETY",
+            },
+          ],
+        })}\r\n\r\n`,
+      ),
+  );
+  const config = { model: "test-model", explicitCaching: false };
+  const call = createCacheEnabledGeminiModelCaller(
+    {
+      name: "gemini",
+      variant: "test",
+      baseURL: "https://example.test",
+      apiKey: "test",
+    },
+    config,
+  );
+
+  // when:
+  const result = await call(config, { messages: [] });
+
+  // then:
+  assert.ok(result instanceof Error);
+  assert.match(result.message, /SAFETY/);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test("reports Gemini usage when only tool-use prompt tokens accompany the prompt", async (t) => {
+  // given:
+  const usageMetadata = {
+    promptTokenCount: 100,
+    toolUsePromptTokenCount: 10,
+    totalTokenCount: 110,
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: "ok" }] },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata,
+        })}\r\n\r\n`,
+      ),
+  );
+  const config = { model: "test-model", explicitCaching: false };
+  const call = createCacheEnabledGeminiModelCaller(
+    {
+      name: "gemini",
+      variant: "test",
+      baseURL: "https://example.test",
+      apiKey: "test",
+    },
+    config,
+  );
+  const onUsage = t.mock.fn();
+
+  // when:
+  await call(config, { messages: [], onUsage });
+
+  // then:
+  assert.equal(onUsage.mock.callCount(), 1);
+  assert.equal(onUsage.mock.calls[0].arguments[0].toolUsePromptTokenCount, 10);
+});
 
 test("a dedicated Gemini review caller leaves the agent's explicit cache available", async (t) => {
   // given:
@@ -199,25 +314,36 @@ test("does not replay partial output after a malformed Gemini function call", as
   );
 });
 
-test("omits Gemini generation content from retry diagnostics", async (t) => {
-  // given: a malformed generation followed by a successful one
+test("omits the Gemini event payload from retry diagnostics", async (t) => {
+  // given: a generation without candidates followed by a successful one
   const sentinel = "sentinel-response-fragment";
   const fetchMock = t.mock.fn(async () => {
     const first = fetchMock.mock.callCount() === 0;
-    const event = {
-      candidates: [
-        {
-          content: { parts: [{ text: first ? sentinel : "ok" }] },
-          finishReason: first ? "MALFORMED_FUNCTION_CALL" : "STOP",
-        },
-      ],
-      usageMetadata: {
-        promptTokenCount: 100,
-        candidatesTokenCount: first ? 20 : 25,
-        toolUsePromptTokenCount: 10,
-        totalTokenCount: first ? 130 : 135,
-      },
-    };
+    const event = first
+      ? {
+          promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" },
+          sentinel,
+          usageMetadata: {
+            promptTokenCount: 100,
+            candidatesTokenCount: 20,
+            toolUsePromptTokenCount: 10,
+            totalTokenCount: 130,
+          },
+        }
+      : {
+          candidates: [
+            {
+              content: { parts: [{ text: "ok" }] },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 100,
+            candidatesTokenCount: 25,
+            toolUsePromptTokenCount: 10,
+            totalTokenCount: 135,
+          },
+        };
     return new Response(`data: ${JSON.stringify(event)}\r\n\r\n`);
   });
   t.mock.method(globalThis, "fetch", fetchMock);
@@ -234,7 +360,7 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
     config,
   );
 
-  // when: retrying the malformed generation without a partial output callback
+  // when: retrying the empty generation without a partial output callback
   const onUsage = t.mock.fn();
   const result = await callModel(config, { messages: [], onUsage });
 
@@ -243,12 +369,12 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
   assert.equal(fetchMock.mock.callCount(), 2);
   assert.deepEqual(
     onUsage.mock.calls.map(({ arguments: [usage] }) => usage.totalTokenCount),
-    [130, 135],
+    [135],
   );
   assert.equal(result.providerTokenUsage?.toolUsePromptTokenCount, 10);
   const output = diagnostic.mock.calls
     .flatMap((call) => call.arguments)
     .join("\n");
-  assert.match(output, /GeminiMalformedFunctionCallError/);
+  assert.match(output, /GeminiNoCandidateError/);
   assert.ok(!output.includes(sentinel));
 });

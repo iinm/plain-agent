@@ -116,6 +116,8 @@ export async function reviewCase(testCase, callModel, options = {}) {
     providerError: review.failure === "model_error" && !boundaryFailure,
     providerHttpStatus,
     timedOut: review.failure === "timeout",
+    internalError: review.failure === "internal_error",
+    incomplete: review.failure === "incomplete",
     elapsedMs: Math.round(performance.now() - started),
     boundaryFailure: boundaryFailure ?? null,
     grade: grade(expected, modelVerdict, reads),

@@ -113,6 +113,8 @@ export async function callBedrockConverseModel(
     const contentBlockMap = {};
     /** @type {BedrockUsage | undefined} */
     let usage;
+    /** @type {string | undefined} */
+    let stopReason;
 
     // Process stream events
     for await (const event of readStream(readBedrockStreamEvents(reader))) {
@@ -210,6 +212,7 @@ export async function callBedrockConverseModel(
 
       // Handle message stop
       if ("stopReason" in bedrockEvent) {
+        stopReason = bedrockEvent.stopReason;
         // Finalize all content blocks
         for (const [_index, block] of Object.entries(contentBlockMap)) {
           // Parse accumulated tool input JSON
@@ -245,6 +248,19 @@ export async function callBedrockConverseModel(
       }
     }
 
+    if (stopReason === undefined)
+      throw new Error("Bedrock stream did not complete.");
+    /** @type {ModelOutput["incomplete"]} */
+    let incomplete;
+    if (stopReason === "max_tokens") {
+      incomplete = "truncated";
+    } else if (
+      stopReason &&
+      !["end_turn", "tool_use", "stop_sequence"].includes(stopReason)
+    ) {
+      throw new Error(`Bedrock response was stopped: ${stopReason}.`);
+    }
+
     const message =
       convertBedrockContentBlocksToAssistantMessage(contentBlocks);
 
@@ -265,6 +281,7 @@ export async function callBedrockConverseModel(
     return {
       message,
       providerTokenUsage,
+      incomplete,
     };
   });
 }

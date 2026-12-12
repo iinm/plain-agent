@@ -174,7 +174,7 @@ export type BedrockConverseResponse = {
   output: {
     message: BedrockAssistantMessage;
   };
-  stopReason: "end_turn" | "tool_use" | "max_tokens" | "stop_sequence";
+  stopReason: string;
   usage: BedrockUsage;
 };
 
@@ -237,7 +237,7 @@ export type BedrockStreamContentBlockStopEvent = {
 };
 
 export type BedrockStreamMessageStopEvent = {
-  stopReason: "end_turn" | "tool_use" | "max_tokens" | "stop_sequence";
+  stopReason: string;
   additionalModelResponseFields?: Record<string, unknown>;
 };
 

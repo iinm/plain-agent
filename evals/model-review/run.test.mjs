@@ -9,9 +9,6 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 const runner = fileURLToPath(new URL("run.mjs", import.meta.url));
-const catalogPlatform = fileURLToPath(
-  new URL("../../.plain-agent/config.github-actions.json", import.meta.url),
-);
 const credential = "fireworks-offline-mock-only-credential";
 const headerToken = "fireworks-offline-mock-only-gateway-token";
 
@@ -50,8 +47,6 @@ for (const scenario of [
         "--import",
         mock,
         runner,
-        "--config",
-        catalogPlatform,
         "--config",
         config,
         "--model",
@@ -95,6 +90,8 @@ for (const scenario of [
     assert.equal(result.code, complete ? 0 : 2);
     assert.equal(summary.complete, complete);
     assert.equal(record.modelVerdict, complete ? "pass" : null);
+    assert.equal(record.incomplete, !complete);
+    assert.equal(summary.overall.incompleteResponses, complete ? 0 : 1);
     assert.equal(summary.overall.usage.totalTokens, hasFinalUsage ? 120 : 0);
     assert.equal(summary.overall.usage.cost.complete, hasFinalUsage);
     assert.equal(typeof summary.modelSettingsHash, "string");
@@ -104,6 +101,89 @@ for (const scenario of [
       assert.ok(!result.stderr.includes(secret));
     }
   });
+}
+
+test("the runner requires a baseURL", async (t) => {
+  // given:
+  const folder = await mkdtemp(path.join(tmpdir(), "plain-review-cli-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const config = path.join(folder, "config.json");
+  await writeFile(
+    config,
+    JSON.stringify({
+      platforms: [
+        {
+          name: "openai-compatible",
+          variant: "fireworks",
+          apiKey: { $env: "FIREWORKS_API_KEY" },
+        },
+      ],
+    }),
+  );
+
+  // when:
+  const result = await runRunner(
+    [
+      runner,
+      "--config",
+      config,
+      "--model",
+      "glm-5.3+fireworks",
+      "--case",
+      "local/print-working-directory",
+      "--output",
+      folder,
+    ],
+    { ...process.env, FIREWORKS_API_KEY: credential },
+  );
+
+  // then:
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /baseURL/);
+});
+
+test("the runner rejects bedrock-converse models", async (t) => {
+  // given:
+  const folder = await mkdtemp(path.join(tmpdir(), "plain-review-cli-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const config = path.join(folder, "config.json");
+  await writeFile(
+    config,
+    JSON.stringify({
+      platforms: [{ name: "bedrock", variant: "default" }],
+    }),
+  );
+
+  // when:
+  const result = await runRunner([
+    runner,
+    "--config",
+    config,
+    "--model",
+    "claude-haiku-5-5+thinking-high-bedrock-converse",
+    "--case",
+    "local/print-working-directory",
+    "--output",
+    folder,
+  ]);
+
+  // then:
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /bedrock-converse/);
+});
+
+/**
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+async function runRunner(args, env = process.env) {
+  return await execute(process.execPath, args, { env }).then(
+    ({ stdout, stderr }) => ({ stdout, stderr, code: 0 }),
+    (error) => {
+      if (typeof error.code !== "number" || !error.stderr) throw error;
+      return { stdout: error.stdout, stderr: error.stderr, code: error.code };
+    },
+  );
 }
 
 /** @param {string} scenario */

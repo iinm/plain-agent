@@ -62,6 +62,17 @@ describe("createCostTracker", () => {
     const summary = tracker.calculateCost();
     assert.equal(summary.totalCost, undefined);
   });
+  it("treats a zero rate as priced", () => {
+    const tracker = createCostTracker({
+      currency: "USD",
+      unit: "1M",
+      prices: { input: 0 },
+    });
+    tracker.recordUsage({ input: 1_000_000 });
+    const summary = tracker.calculateCost();
+    assert.equal(summary.breakdown.input.cost, 0);
+    assert.equal(summary.totalCost, 0);
+  });
 
   it("freezes the returned cost summary", () => {
     const tracker = createCostTracker({

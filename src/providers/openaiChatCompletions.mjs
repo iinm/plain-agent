@@ -196,10 +196,18 @@ export async function callOpenAIChatCompletionsModel(
     }
 
     const reader = response.body.getReader();
+    const streamState = { completed: false };
     const eventStreamReader =
       platformConfig.name === "bedrock"
         ? /** @type {typeof readOpenAIStreamData} */ (readBedrockStreamEvents)
-        : readOpenAIStreamData;
+        : (
+            /** @type {ReadableStreamDefaultReader<Uint8Array>} */
+            reader,
+          ) => {
+            return readOpenAIStreamData(reader, () => {
+              streamState.completed = true;
+            });
+          };
 
     /** @type {OpenAIStreamData[]} */
     const dataList = [];
@@ -234,7 +242,7 @@ export async function callOpenAIChatCompletionsModel(
       }
     }
 
-    if (!finished) {
+    if (!finished && !streamState.completed) {
       return retry(new Error("OpenAI compatible stream did not complete."), {
         explainPartialOutput: true,
       });
@@ -250,12 +258,24 @@ export async function callOpenAIChatCompletionsModel(
     }
 
     const { message, finish_reason } = chatCompletion.choices[0];
-    if (!["stop", "tool_calls", "function_call"].includes(finish_reason)) {
+    /** @type {ModelOutput["incomplete"]} */
+    let incomplete;
+    if (finish_reason === "length") {
+      incomplete = "truncated";
+    } else if (finish_reason === "content_filter") {
+      throw new Error("OpenAI compatible response was filtered.");
+    } else if (finish_reason === undefined) {
+      // The stream ended with `[DONE]` but never sent a finish reason.
+      incomplete = "unknown";
+    } else if (
+      !["stop", "tool_calls", "function_call"].includes(finish_reason)
+    ) {
       throw new Error("OpenAI compatible response was incomplete.");
     }
     return {
       message: convertOpenAIAssistantMessageToGenericFormat(message),
       providerTokenUsage: usage,
+      incomplete,
     };
   });
 }
@@ -633,8 +653,9 @@ function convertOpenAIStreamDataToAgentPartialContent(
 
 /**
  * @param {ReadableStreamDefaultReader<Uint8Array>} reader
+ * @param {() => void} [onDone]
  */
-async function* readOpenAIStreamData(reader) {
+async function* readOpenAIStreamData(reader, onDone) {
   let buffer = new Uint8Array();
 
   while (true) {
@@ -662,6 +683,7 @@ async function* readOpenAIStreamData(reader) {
       const data = buffer.slice(dataStartIndex, dataEndIndex);
       const decodedData = new TextDecoder().decode(data);
       if (decodedData === "data: [DONE]") {
+        onDone?.();
         void reader.cancel().catch(() => {});
         return;
       }

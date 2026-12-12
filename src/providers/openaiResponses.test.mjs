@@ -743,15 +743,94 @@ describe("callOpenAIResponsesModel network failures", () => {
       { fetchImpl, sleep },
     );
 
-    // then:
-    assert.ok(result instanceof Error);
-    assert.match(result.message, /was incomplete/);
+    // then: the partial reply is returned without a retry
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "unknown");
     assert.equal(fetchImpl.mock.callCount(), 1);
     assert.equal(sleep.mock.callCount(), 0);
     assert.deepEqual(
       onUsage.mock.calls.map(({ arguments: [reported] }) => reported),
       [usage],
     );
+  });
+
+  test("reports max_output_tokens as truncated with cut tool arguments", async (t) => {
+    // given:
+    const fetchImpl = t.mock.fn(async () =>
+      streamResponse({
+        type: "response.incomplete",
+        response: {
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [
+            {
+              type: "function_call",
+              id: "fc_1",
+              call_id: "call_1",
+              name: "read_file",
+              arguments: '{"filePath":"a',
+            },
+          ],
+        },
+      }),
+    );
+    const sleep = t.mock.fn(async () => {});
+
+    // when:
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      { fetchImpl, sleep },
+    );
+
+    // then:
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "truncated");
+    const toolUse = result.message.content.find(
+      (part) => part.type === "tool_use",
+    );
+    assert.ok(toolUse);
+    assert.equal(toolUse.input.raw, '{"filePath":"a');
+    assert.equal(fetchImpl.mock.callCount(), 1);
+    assert.equal(sleep.mock.callCount(), 0);
+  });
+
+  test("rejects a content-filtered incomplete reply", async (t) => {
+    // given:
+    const fetchImpl = t.mock.fn(async () =>
+      streamResponse({
+        type: "response.incomplete",
+        response: {
+          incomplete_details: { reason: "content_filter" },
+          output: [],
+        },
+      }),
+    );
+    const sleep = t.mock.fn(async () => {});
+
+    // when:
+    const result = await callOpenAIResponsesModel(
+      {
+        name: "openai",
+        variant: "default",
+        baseURL: "https://example.test",
+        apiKey: "key",
+      },
+      createModelConfig(),
+      { messages: [] },
+      { fetchImpl, sleep },
+    );
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /filtered/);
+    assert.equal(fetchImpl.mock.callCount(), 1);
+    assert.equal(sleep.mock.callCount(), 0);
   });
 
   test("keeps a completed reply when the transport closes with an error", async (t) => {

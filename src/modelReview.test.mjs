@@ -49,6 +49,52 @@ test("the reviewer rejects other registered tools even when file permission allo
   assert.equal(result.failure, "unexpected_tool");
   assert.equal(execute.mock.callCount(), 0);
 });
+test("treats a tool request without a name as a model error", async () => {
+  // given:
+  const { readTool, reviewContext } = reviewTools();
+  const unnamed = { ...command, toolName: "" };
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      toolDefs: [readTool.def],
+      callModel: async () => ({
+        message: { role: "assistant", content: [unnamed] },
+      }),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "model_error");
+  assert.match(result.reason, /without a tool name/);
+});
+
+test("returns manual approval when the review harness throws", async () => {
+  // given:
+  const { readTool, reviewContext } = reviewTools();
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      toolDefs: [readTool.def],
+      canReadForModelReview: async () => {
+        throw new Error("resolver crashed");
+      },
+      callModel: async () => readFileCall("inspect"),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "internal_error");
+});
 
 test("model review requires manual approval when the file changes", async () => {
   // given:

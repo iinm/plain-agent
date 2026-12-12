@@ -237,7 +237,30 @@ export async function callOpenAIResponsesModel(
       throw new Error("OpenAI response failed");
     }
     if (lastEvent?.type === "response.incomplete") {
-      throw new Error("OpenAI response was incomplete.");
+      const reason = lastEvent.response.incomplete_details?.reason;
+      if (reason === "content_filter") {
+        throw new Error("OpenAI response was filtered.");
+      }
+      /** @type {ModelOutput["incomplete"]} */
+      const incomplete =
+        reason === "max_output_tokens" ? "truncated" : "unknown";
+      return {
+        message: convertOpenAIAssistantMessageToGenericFormat(
+          lastEvent.response.output ?? [],
+          { tolerateInvalidToolInput: true },
+        ),
+        providerTokenUsage: lastEvent.response.usage ?? undefined,
+        incomplete,
+      };
+    }
+    if (lastEvent?.type !== "response.completed") {
+      const suffix =
+        platformConfig.name === "openai-codex"
+          ? ""
+          : `: lastEvent=${lastEvent?.type ?? "none"}`;
+      return retry(new Error(`OpenAI stream did not complete${suffix}`), {
+        explainPartialOutput: true,
+      });
     }
     if (lastEvent?.type !== "response.completed") {
       return retry(new Error("OpenAI stream did not complete"), {
@@ -455,7 +478,10 @@ function convertGenericeToolDefinitionToOpenAIFormat(genericToolDefs) {
  * @param {OpenAIOutputItem[]} openAIOutputItems
  * @returns {AssistantMessage}
  */
-function convertOpenAIAssistantMessageToGenericFormat(openAIOutputItems) {
+function convertOpenAIAssistantMessageToGenericFormat(
+  openAIOutputItems,
+  { tolerateInvalidToolInput = false } = {},
+) {
   /** @type {AssistantMessage["content"]} */
   const content = [];
   for (const item of openAIOutputItems) {
@@ -490,11 +516,19 @@ function convertOpenAIAssistantMessageToGenericFormat(openAIOutputItems) {
     }
 
     if (item.type === "function_call") {
+      /** @type {Record<string, unknown>} */
+      let input;
+      try {
+        input = JSON.parse(item.arguments);
+      } catch (error) {
+        if (!tolerateInvalidToolInput) throw error;
+        input = { err: String(error), raw: item.arguments };
+      }
       content.push({
         type: "tool_use",
         toolUseId: item.call_id,
         toolName: item.name,
-        input: JSON.parse(item.arguments),
+        input,
         provider: {
           fields: {
             id: item.id,

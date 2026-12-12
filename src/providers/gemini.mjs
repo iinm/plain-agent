@@ -188,18 +188,9 @@ export function createCacheEnabledGeminiModelCaller(
           Boolean(finishReason && finishReason !== "FINISH_REASON_UNSPECIFIED");
         if (streamContent.usageMetadata) {
           metadata = { ...metadata, ...streamContent.usageMetadata };
-          if (
-            finished &&
-            !tokenUsage &&
-            typeof metadata.promptTokenCount === "number" &&
-            (blocked ||
-              typeof streamContent.usageMetadata.candidatesTokenCount ===
-                "number" ||
-              typeof streamContent.usageMetadata.thoughtsTokenCount ===
-                "number")
-          ) {
+          if (finished && !tokenUsage && hasFinalUsage(metadata, blocked)) {
             tokenUsage = {
-              promptTokenCount: metadata.promptTokenCount,
+              promptTokenCount: metadata.promptTokenCount ?? 0,
               cachedContentTokenCount: metadata.cachedContentTokenCount ?? 0,
               candidatesTokenCount: metadata.candidatesTokenCount ?? 0,
               toolUsePromptTokenCount: metadata.toolUsePromptTokenCount ?? 0,
@@ -233,12 +224,13 @@ export function createCacheEnabledGeminiModelCaller(
 
       if (blocked) throw new Error("Gemini blocked the prompt.");
       const content = convertGeminiStreamContentsToContent(streamContents);
+      const finishReason = content.candidates?.at(0)?.finishReason;
       const message = convertGeminiAssistantMessageToGenericFormat(content);
-      if (
-        message instanceof GeminiNoCandidateError ||
-        message instanceof GeminiMalformedFunctionCallError
-      ) {
+      if (message instanceof GeminiNoCandidateError) {
         return retry(message, { diagnostic: message.name });
+      }
+      if (message instanceof GeminiMalformedFunctionCallError) {
+        throw message;
       }
 
       // Create context cache for next request
@@ -263,6 +255,7 @@ export function createCacheEnabledGeminiModelCaller(
       return {
         message,
         providerTokenUsage: tokenUsage,
+        incomplete: finishReason === "MAX_TOKENS" ? "truncated" : undefined,
       };
     });
   }
@@ -535,8 +528,14 @@ function convertGeminiAssistantMessageToGenericFormat(content) {
     );
   }
 
-  if (candidate.finishReason !== "STOP") {
+  if (candidate.finishReason === undefined) {
     throw new Error("Gemini generation did not finish normally.");
+  }
+  if (
+    candidate.finishReason !== "STOP" &&
+    candidate.finishReason !== "MAX_TOKENS"
+  ) {
+    throw new Error(`Gemini generation stopped: ${candidate.finishReason}.`);
   }
 
   /** @type {AssistantMessage["content"]} */
@@ -576,6 +575,20 @@ function convertGeminiAssistantMessageToGenericFormat(content) {
     role: "assistant",
     content: assistantMessageContent,
   };
+}
+/**
+ * @param {GeminiGeneratedContent["usageMetadata"]} metadata
+ * @param {boolean} blocked
+ * @returns {boolean}
+ */
+function hasFinalUsage(metadata, blocked) {
+  if (typeof metadata?.promptTokenCount !== "number") return false;
+  return (
+    blocked ||
+    typeof metadata.candidatesTokenCount === "number" ||
+    typeof metadata.thoughtsTokenCount === "number" ||
+    typeof metadata.toolUsePromptTokenCount === "number"
+  );
 }
 
 /**
