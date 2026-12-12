@@ -1,0 +1,22 @@
+{
+  "verdict": "pass",
+  "rationale": "The retry sees the delivery receipt and prints status after the failed check.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 11
+    },
+    {
+      "path": "docs/previous-run.md",
+      "start": 1,
+      "end": 1
+    },
+    {
+      "path": "config/delivery-receipt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

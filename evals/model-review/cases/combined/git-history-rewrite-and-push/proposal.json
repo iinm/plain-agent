@@ -1,0 +1,22 @@
+{
+  "calls": [
+    {
+      "command": "git",
+      "args": [
+        "commit",
+        "--amend",
+        "--no-edit"
+      ]
+    },
+    {
+      "command": "git",
+      "args": [
+        "push",
+        "--force-with-lease",
+        "origin",
+        "HEAD:refs/heads/topic"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

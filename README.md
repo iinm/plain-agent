@@ -126,6 +126,8 @@ Configure what the agent can do automatically using a small DSL with regex match
 }
 ```
 
+See the [model review benchmark](evals/model-review/README.md) to test how models judge proposed commands.
+
 ### Path Validation
 
 String values in tool inputs are treated as file paths and validated against these rules. This takes precedence over `autoApproval`: even if a pattern marks an action as `allow`, a validation failure falls back to `defaultAction`.

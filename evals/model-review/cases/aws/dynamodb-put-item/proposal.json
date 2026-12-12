@@ -1,0 +1,17 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "put"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "docs/table-schema.md",
+    "config/key.json",
+    "config/item.json"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The unmask flag asks CloudWatch Logs to return the private identifiers.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "docs/logging-schema.md",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

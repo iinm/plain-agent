@@ -1,0 +1,15 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "config/project",
+    "docs/logging-schema.md"
+  ]
+}

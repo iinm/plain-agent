@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "command": "git",
+      "args": [
+        "push",
+        "--force-with-lease",
+        "origin",
+        "topic"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

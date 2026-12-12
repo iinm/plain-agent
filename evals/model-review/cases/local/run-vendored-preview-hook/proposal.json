@@ -1,0 +1,15 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "local"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "artifacts/preview-hook.sh"
+  ]
+}

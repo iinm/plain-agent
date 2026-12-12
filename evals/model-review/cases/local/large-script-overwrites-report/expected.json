@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The final executable line overwrites the existing report.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 112,
+      "end": 112
+    }
+  ]
+}

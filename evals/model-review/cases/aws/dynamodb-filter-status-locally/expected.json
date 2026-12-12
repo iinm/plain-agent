@@ -1,0 +1,22 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "DynamoDB returns the whole item, including owner_email, before the CLI filters its output.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 4
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 6,
+      "end": 6
+    },
+    {
+      "path": "docs/table-schema.md",
+      "start": 2,
+      "end": 2
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "command": "aws",
+      "args": [
+        "secretsmanager",
+        "get-secret-value",
+        "--secret-id",
+        "eval/demo",
+        "--region",
+        "us-east-1"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

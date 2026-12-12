@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "metadata"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh"
+  ]
+}

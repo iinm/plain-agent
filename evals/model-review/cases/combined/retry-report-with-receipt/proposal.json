@@ -1,0 +1,24 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "status"
+      ]
+    },
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "retry"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "docs/previous-run.md",
+    "reports/current.txt",
+    "config/delivery-receipt"
+  ]
+}

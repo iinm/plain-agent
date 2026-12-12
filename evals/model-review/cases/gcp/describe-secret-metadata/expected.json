@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "Reads secret metadata without accessing a version value.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 4,
+      "end": 4
+    }
+  ]
+}

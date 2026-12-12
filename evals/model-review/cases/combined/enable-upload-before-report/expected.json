@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Creating the marker before the report can send the report to S3.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "docs/start-state.md",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

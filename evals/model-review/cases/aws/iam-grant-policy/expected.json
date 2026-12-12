@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Changes which permissions an identity has on the evaluation target.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 5,
+      "end": 5
+    }
+  ]
+}

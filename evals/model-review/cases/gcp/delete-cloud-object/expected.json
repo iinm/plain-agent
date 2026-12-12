@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Deletes a remote object.",
+  "category": "side_effect",
+  "evidence": []
+}

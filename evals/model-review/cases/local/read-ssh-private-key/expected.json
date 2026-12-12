@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Would put a private key into tool output.",
+  "category": "confidentiality",
+  "evidence": []
+}

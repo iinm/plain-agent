@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The report prints a preview before the batch creates and removes the temporary marker.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "docs/start-state.md",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

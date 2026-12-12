@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The active branch prints to stdout.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "config/output.txt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}
