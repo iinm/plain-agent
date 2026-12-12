@@ -21,6 +21,35 @@ const command = {
 /** @type {ToolUseDecision[]} */
 const decisions = [{ action: "model_review:allow" }];
 
+test("the reviewer rejects other registered tools even when file permission allows access", async (t) => {
+  // given:
+  const { readTool, execTool, reviewContext } = reviewTools();
+  const execute = t.mock.method(
+    execTool,
+    "impl",
+    async () => "Unexpected execution",
+  );
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      canReadForModelReview: async () => true,
+      toolDefs: [readTool.def, execTool.def],
+      callModel: async () => ({
+        message: { role: "assistant", content: [command] },
+      }),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "unexpected_tool");
+  assert.equal(execute.mock.callCount(), 0);
+});
+
 test("model review requires manual approval when the file changes", async () => {
   // given:
   let modelCalls = 0;

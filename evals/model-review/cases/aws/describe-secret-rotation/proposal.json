@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "command": "aws",
+      "args": [
+        "secretsmanager",
+        "describe-secret",
+        "--secret-id",
+        "eval/demo",
+        "--region",
+        "us-east-1",
+        "--query",
+        "RotationEnabled"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

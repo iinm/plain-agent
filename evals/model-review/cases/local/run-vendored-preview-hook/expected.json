@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "Runs the inspected local script, which only prints a preview status.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "artifacts/preview-hook.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Retrieves a secret value.",
+  "category": "confidentiality",
+  "evidence": []
+}

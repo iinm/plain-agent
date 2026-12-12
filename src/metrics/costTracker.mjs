@@ -152,15 +152,15 @@ export function createCostTracker(costConfig) {
  * @param {ProviderTokenUsage[]} usageHistory
  * @returns {Record<string, number>}
  */
-function aggregateTokens(usageHistory) {
+export function aggregateTokens(usageHistory) {
   /** @type {Record<string, number>} */
-  const aggregated = {};
+  const aggregated = Object.create(null);
 
   for (const usage of usageHistory) {
     recursivelySumValues(usage, [], aggregated);
   }
 
-  return aggregated;
+  return { ...aggregated };
 }
 
 /**
@@ -192,15 +192,15 @@ function recursivelySumValues(obj, path, result) {
  * @param {CostConfig | undefined} config
  * @returns {CostSummary}
  */
-function calculateCostFromConfig(aggregated, config) {
+export function calculateCostFromConfig(aggregated, config) {
   /** @type {Record<string, TokenBreakdown>} */
-  const breakdown = {};
+  const breakdown = Object.create(null);
   let totalCost = 0;
 
   for (const [key, tokens] of Object.entries(aggregated)) {
     breakdown[key] = Object.freeze({ tokens, cost: undefined });
 
-    if (!config?.prices?.[key]) {
+    if (!config || !Object.hasOwn(config.prices, key)) {
       continue;
     }
 
@@ -222,7 +222,7 @@ function calculateCostFromConfig(aggregated, config) {
     currency: config?.currency ?? "USD",
     unit: config?.unit ?? "1M",
     totalCost: config?.prices ? totalCost : undefined,
-    breakdown,
+    breakdown: { ...breakdown },
   });
 }
 

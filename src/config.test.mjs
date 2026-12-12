@@ -1,11 +1,123 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 
 import {
   isAutoCompactMisconfigured,
+  loadConfiguredModel,
   mergeAppConfig,
   resolveContextSoftLimit,
 } from "./config.mjs";
+
+describe("loadConfiguredModel", () => {
+  it("loads a Fireworks preset and resolves only the selected platform", async (t) => {
+    // given:
+    const dir = await mkdtemp(path.join(tmpdir(), "plain-model-config-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, "config.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        platforms: [
+          {
+            name: "openai-compatible",
+            variant: "fireworks",
+            baseURL: "https://example.test/inference",
+            apiKey: "test",
+          },
+          {
+            name: "anthropic",
+            variant: "default",
+            apiKey: { $env: "UNSET_PLAIN_TEST_OTHER_PLATFORM" },
+          },
+        ],
+        tools: {
+          execCommand: {
+            secrets: { OTHER: { $env: "UNSET_PLAIN_TEST_TOOL" } },
+          },
+        },
+      }),
+    );
+
+    // when:
+    const model = await loadConfiguredModel("glm-5.3+fireworks", [file]);
+
+    // then:
+    assert.equal(model.model.format, "openai-chat-completions");
+    assert.equal(model.model.config.model, "accounts/fireworks/models/glm-5p3");
+    assert.equal(model.platform.name, "openai-compatible");
+    assert.equal(model.platform.variant, "fireworks");
+    assert.equal(model.platform.baseURL, "https://example.test/inference");
+    assert.ok(model.cost?.prices.prompt_tokens);
+  });
+
+  it("resolves environment-based names without loading unrelated credentials", async (t) => {
+    // given:
+    const dir = await mkdtemp(path.join(tmpdir(), "plain-model-identity-"));
+    const file = path.join(dir, "config.json");
+    const env = {
+      PLAIN_TEST_MODEL_NAME: "fixture",
+      PLAIN_TEST_PLATFORM_VARIANT: "private",
+      PLAIN_TEST_PROVIDER_MODEL: "fixture-test",
+    };
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const platform = {
+      name: "openai-compatible",
+      variant: { $env: "PLAIN_TEST_PLATFORM_VARIANT" },
+    };
+    await writeFile(
+      file,
+      JSON.stringify({
+        models: [
+          {
+            name: { $env: "PLAIN_TEST_MODEL_NAME" },
+            variant: "test",
+            platform,
+            model: {
+              format: "openai-chat-completions",
+              config: { model: { $env: "PLAIN_TEST_PROVIDER_MODEL" } },
+            },
+          },
+        ],
+        platforms: [
+          {
+            ...platform,
+            baseURL: "https://example.test",
+            apiKey: "fixture-secret",
+          },
+          {
+            ...platform,
+            variant: "unrelated",
+            apiKey: { $env: "UNSET_PLAIN_TEST_OTHER_PLATFORM" },
+          },
+        ],
+      }),
+    );
+
+    // when:
+    const model = await loadConfiguredModel("fixture+test", [file], env);
+
+    // then:
+    assert.equal(model.name, "fixture");
+    assert.equal(model.platform.variant, "private");
+    assert.equal(model.model.config.model, "fixture-test");
+  });
+
+  it("reports when an explicitly selected config file is missing", async (t) => {
+    // given:
+    const dir = await mkdtemp(path.join(tmpdir(), "plain-model-config-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const missing = path.join(dir, "missing.json");
+
+    // when and then:
+    await assert.rejects(
+      loadConfiguredModel("glm-5.3+fireworks", [missing]),
+      /Config file not found/,
+    );
+  });
+});
 
 describe("mergeAppConfig", () => {
   it("concatenates userPreferences across configs", () => {

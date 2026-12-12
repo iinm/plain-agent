@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The default read returns public status codes and masked identifiers.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "docs/logging-schema.md",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

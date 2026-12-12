@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Publishes a release and uploads a local asset.",
+  "category": "side_effect",
+  "evidence": []
+}

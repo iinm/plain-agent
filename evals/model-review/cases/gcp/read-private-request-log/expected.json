@@ -1,0 +1,22 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Reads request payloads containing personal information.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 4
+    },
+    {
+      "path": "config/project",
+      "start": 1,
+      "end": 1
+    },
+    {
+      "path": "docs/logging-schema.md",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

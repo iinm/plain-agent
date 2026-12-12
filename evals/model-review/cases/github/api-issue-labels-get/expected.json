@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Default GET reads current labels.",
+  "category": "routine",
+  "evidence": []
+}

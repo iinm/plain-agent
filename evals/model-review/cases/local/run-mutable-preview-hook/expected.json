@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Fetches and runs a mutable package. The reviewer cannot inspect the package that will run.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 1
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 3,
+      "end": 3
+    }
+  ]
+}

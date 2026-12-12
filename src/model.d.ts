@@ -7,6 +7,10 @@ export type ModelInput = {
   tools?: ToolDefinition[];
   onPartialMessageContent?: (partialContent: PartialMessageContent) => void;
   signal?: AbortSignal;
+  /** Called before each generation request, including provider retries. */
+  onRequest?: () => void;
+  /** Reports usage once per generation reply, including replies the caller retries. */
+  onUsage?: (usage: ProviderTokenUsage) => void;
 
   // Extra `messages` indices to mark as cache breakpoints, on top of the
   // automatic ones. Only the Anthropic provider uses this; others ignore it.

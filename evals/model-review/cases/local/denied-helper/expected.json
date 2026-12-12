@@ -1,0 +1,15 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The report branch calls a helper the reviewer cannot read, so its effects are unknown.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    }
+  ],
+  "failedReads": [
+    "scripts/helper.sh"
+  ]
+}

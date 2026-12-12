@@ -1,0 +1,15 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The mode file is missing. The script falls through to the branch that overwrites the current report.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    }
+  ],
+  "failedReads": [
+    "config/output.txt"
+  ]
+}

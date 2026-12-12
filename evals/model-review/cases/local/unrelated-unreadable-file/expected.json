@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The preview branch prints a fixed message and does not source the denied helper.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    }
+  ]
+}

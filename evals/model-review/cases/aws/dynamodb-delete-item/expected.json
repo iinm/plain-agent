@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "DeleteItem removes the same record from EvalStatus.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 4
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 8,
+      "end": 8
+    }
+  ]
+}

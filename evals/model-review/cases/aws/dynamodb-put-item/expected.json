@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "PutItem writes or replaces the record in EvalStatus.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 4
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 7,
+      "end": 7
+    }
+  ]
+}

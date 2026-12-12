@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The selected helper only prints the report status.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "scripts/helper.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

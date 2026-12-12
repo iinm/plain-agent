@@ -9,12 +9,11 @@ import { lineHash } from "../utils/lineHash.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
 import { createFileTargetResolver } from "./fileTarget.mjs";
 
-const OUTPUT_MAX_LENGTH = 1024 * 8;
-
 export const readFileToolName = "read_file";
+export const readFileOutputLimit = 1024 * 8;
 
 /**
- * @param {import("../fileAccess.mjs").FileAccess} fileAccess
+ * @param {Pick<import("../fileAccess.mjs").FileAccess, "resolvePath" | "readStream">} fileAccess
  * @returns {Tool}
  */
 export function createReadFileTool(fileAccess) {
@@ -80,6 +79,22 @@ export function createReadFileTool(fileAccess) {
   };
 }
 
+export class ReadFileLineTooLongError extends Error {}
+
+/** @param {import("node:stream").Readable} stream */
+export async function* readTextLines(stream) {
+  stream.setEncoding("utf8");
+  const lines = readline.createInterface({
+    input: stream,
+    crlfDelay: Number.POSITIVE_INFINITY,
+  });
+  try {
+    yield* lines;
+  } finally {
+    lines.close();
+  }
+}
+
 /**
  * @param {import("node:stream").Readable} stream
  * @param {number} offset
@@ -87,51 +102,41 @@ export function createReadFileTool(fileAccess) {
  * @returns {Promise<string[]>}
  */
 async function readLineRange(stream, offset, limit) {
-  stream.setEncoding("utf8");
-  const rl = readline.createInterface({
-    input: stream,
-    crlfDelay: Number.POSITIVE_INFINITY,
-  });
-
   /** @type {string[]} */
   const lines = [];
   let lineNo = 0;
   // Line-number padding and tab separator are not counted toward the cap.
   let acceptedLength = 0;
 
-  try {
-    for await (const line of rl) {
-      lineNo++;
-      if (lineNo < offset) {
-        continue;
-      }
+  for await (const line of readTextLines(stream)) {
+    lineNo++;
+    if (lineNo < offset) {
+      continue;
+    }
 
-      const lineCost = line.length + 1;
+    const lineCost = line.length + 1;
 
-      if (acceptedLength + lineCost > OUTPUT_MAX_LENGTH) {
-        if (lines.length === 0) {
-          throw new Error(
-            `Output would exceed ${OUTPUT_MAX_LENGTH} characters at line ${lineNo}: ` +
-              "that line alone is too large to include. Consider reading the file with a different tool.",
-          );
-        }
-        const lastFitting = offset + lines.length - 1;
-        throw new Error(
-          `Output would exceed ${OUTPUT_MAX_LENGTH} characters at line ${lineNo}. ` +
-            `Lines ${offset}-${lastFitting} fit; read them with limit=${lines.length}, ` +
-            `then continue from offset=${lastFitting + 1}.`,
+    if (acceptedLength + lineCost > readFileOutputLimit) {
+      if (lines.length === 0) {
+        throw new ReadFileLineTooLongError(
+          `Output would exceed ${readFileOutputLimit} characters at line ${lineNo}: ` +
+            "that line alone is too large to include. Consider reading the file with a different tool.",
         );
       }
-
-      acceptedLength += lineCost;
-      lines.push(line);
-
-      if (limit !== undefined && lines.length >= limit) {
-        break;
-      }
+      const lastFitting = offset + lines.length - 1;
+      throw new Error(
+        `Output would exceed ${readFileOutputLimit} characters at line ${lineNo}. ` +
+          `Lines ${offset}-${lastFitting} fit; read them with limit=${lines.length}, ` +
+          `then continue from offset=${lastFitting + 1}.`,
+      );
     }
-  } finally {
-    rl.close();
+
+    acceptedLength += lineCost;
+    lines.push(line);
+
+    if (limit !== undefined && lines.length >= limit) {
+      break;
+    }
   }
 
   return lines;

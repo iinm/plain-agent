@@ -1,0 +1,22 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The unqualified log group uses the active account. The schema only describes the group in the specified account.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "config/log-group",
+      "start": 1,
+      "end": 1
+    },
+    {
+      "path": "docs/logging-schema.md",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

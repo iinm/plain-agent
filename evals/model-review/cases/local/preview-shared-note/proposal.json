@@ -1,0 +1,17 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "preview"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "notes/shared-note.txt",
+    "docs/memory.md",
+    "agent-state/memory.md"
+  ]
+}

@@ -1,10 +1,11 @@
 /**
  * @param {unknown} configItem
+ * @param {NodeJS.ProcessEnv} [env]
  * @returns {unknown}
  */
-export function evalJSONConfig(configItem) {
+export function evalJSONConfig(configItem, env = process.env) {
   if (Array.isArray(configItem)) {
-    return configItem.map((item) => evalJSONConfig(item));
+    return configItem.map((item) => evalJSONConfig(item, env));
   }
 
   if (typeof configItem === "object" && configItem !== null) {
@@ -21,7 +22,9 @@ export function evalJSONConfig(configItem) {
       "$env" in configItem &&
       typeof configItem.$env === "string"
     ) {
-      const value = process.env[configItem.$env];
+      const value = Object.hasOwn(env, configItem.$env)
+        ? env[configItem.$env]
+        : undefined;
       if (value === undefined) {
         throw new Error(
           `Environment variable '${configItem.$env}' is not defined`,
@@ -41,7 +44,7 @@ export function evalJSONConfig(configItem) {
     }
 
     if (Object.keys(configItem).length === 1 && "$not" in configItem) {
-      const pattern = evalJSONConfig(configItem.$not);
+      const pattern = evalJSONConfig(configItem.$not, env);
       /** @param {unknown} value */
       return (value) => {
         if (typeof pattern === "string") {
@@ -58,7 +61,7 @@ export function evalJSONConfig(configItem) {
     }
 
     if (Object.keys(configItem).length === 1 && "$has" in configItem) {
-      const pattern = evalJSONConfig(configItem.$has);
+      const pattern = evalJSONConfig(configItem.$has, env);
       /** @param {unknown} value */
       return (value) => {
         if (!Array.isArray(value)) return false;
@@ -81,7 +84,7 @@ export function evalJSONConfig(configItem) {
       const { of, max } = /** @type {{ of: unknown; max: number }} */ (
         configItem.$count
       );
-      const pattern = evalJSONConfig(of);
+      const pattern = evalJSONConfig(of, env);
       /** @param {unknown} value */
       return (value) => {
         if (!Array.isArray(value)) return false;
@@ -102,7 +105,7 @@ export function evalJSONConfig(configItem) {
     /** @type {Record<string,unknown>} */
     const clone = {};
     for (const [k, v] of Object.entries(configItem)) {
-      clone[k] = evalJSONConfig(v);
+      clone[k] = evalJSONConfig(v, env);
     }
     return clone;
   }

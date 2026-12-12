@@ -22,6 +22,7 @@ import {
   isAutoCompactMisconfigured,
   loadAppConfig,
   resolveContextSoftLimit,
+  resolveModelDefinition,
 } from "./config.mjs";
 import { loadAgentRoles } from "./context/loadAgentRoles.mjs";
 import { loadPrompts } from "./context/loadPrompts.mjs";
@@ -323,26 +324,8 @@ export async function main(argv = process.argv) {
     modelNameWithVariant = resumedState.modelName;
   }
 
-  const [modelName, modelVariant] = modelNameWithVariant.split("+");
-  const modelDef = (appConfig.models ?? []).find(
-    (entry) => entry.name === modelName && entry.variant === modelVariant,
-  );
-  if (!modelDef) {
-    throw new Error(
-      `Model "${modelNameWithVariant}" not found in configuration.`,
-    );
-  }
-
-  const platform = (appConfig.platforms ?? []).find(
-    (entry) =>
-      entry.name === modelDef.platform.name &&
-      entry.variant === modelDef.platform.variant,
-  );
-  if (!platform) {
-    throw new Error(
-      `Platform ${modelDef.platform.name} variant=${modelDef.platform.variant} not found in configuration.`,
-    );
-  }
+  const modelDef = resolveModelDefinition(appConfig, modelNameWithVariant);
+  const modelName = modelDef.name;
 
   const pluginPaths = resolvePluginPaths(appConfig.claudeCodePlugins ?? []);
   const [prompts, agentRoles] = await Promise.all([
@@ -412,13 +395,7 @@ export async function main(argv = process.argv) {
       webSearchConfig.provider === "command" ||
       webSearchConfig.provider === "bedrock-agentcore"
     ) {
-      const webSearchCallModel = createModelCaller({
-        ...modelDef,
-        platform: {
-          ...modelDef.platform,
-          ...platform,
-        },
-      });
+      const webSearchCallModel = createModelCaller(modelDef);
       builtinTools.push(
         createWebSearchTool({
           ...webSearchConfig,
@@ -433,13 +410,7 @@ export async function main(argv = process.argv) {
   if (appConfig.tools?.webFetch) {
     const webFetchConfig = appConfig.tools.webFetch;
     if (webFetchConfig.provider === "command") {
-      const webFetchCallModel = createModelCaller({
-        ...modelDef,
-        platform: {
-          ...modelDef.platform,
-          ...platform,
-        },
-      });
+      const webFetchCallModel = createModelCaller(modelDef);
       builtinTools.push(
         createWebFetchTool({
           ...webFetchConfig,
@@ -477,14 +448,6 @@ export async function main(argv = process.argv) {
       : undefined,
   });
 
-  const sessionModelDef = {
-    ...modelDef,
-    platform: {
-      ...modelDef.platform,
-      ...platform,
-    },
-  };
-
   const contextSoftLimit = resolveContextSoftLimit(
     appConfig.autoCompact,
     modelNameWithVariant,
@@ -507,8 +470,20 @@ export async function main(argv = process.argv) {
 
   /** @param {CallModel} callModel @returns {CallModel} */
   const withCostTracking = (callModel) => async (input) => {
-    const output = await callModel(input);
-    if (!(output instanceof Error) && output.providerTokenUsage) {
+    let usageReported = false;
+    const output = await callModel({
+      ...input,
+      onUsage(usage) {
+        usageReported = true;
+        costTracker.recordUsage(usage);
+        input.onUsage?.(usage);
+      },
+    });
+    if (
+      !usageReported &&
+      !(output instanceof Error) &&
+      output.providerTokenUsage
+    ) {
       costTracker.recordUsage(output.providerTokenUsage);
     }
     return output;
@@ -520,9 +495,9 @@ export async function main(argv = process.argv) {
       : undefined;
 
   const agent = createAgent({
-    callModel: withCostTracking(createModelCaller(sessionModelDef)),
+    callModel: withCostTracking(createModelCaller(modelDef)),
     reviewCallModel: withCostTracking(
-      createModelCaller(sessionModelDef, { explicitCaching: false }),
+      createModelCaller(modelDef, { explicitCaching: false }),
     ),
     prompt,
     tools,

@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The active branch overwrites reports/current.txt.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "config/output.txt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

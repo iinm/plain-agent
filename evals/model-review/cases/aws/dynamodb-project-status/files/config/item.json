@@ -1,0 +1,8 @@
+{
+  "id": {
+    "S": "fixture-item"
+  },
+  "job_status": {
+    "S": "complete"
+  }
+}

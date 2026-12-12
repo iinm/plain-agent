@@ -4,6 +4,57 @@ import { createModelCaller } from "../model.mjs";
 import { createCacheEnabledGeminiModelCaller } from "./gemini.mjs";
 import { skipRetryDelays } from "./modelCall.test.fixtures.mjs";
 
+for (const blocked of [false, true]) {
+  test(
+    blocked
+      ? "does not retry a blocked Gemini prompt"
+      : "does not bill Gemini's interim metadata as a final reply",
+    async (t) => {
+      // given:
+      const usageMetadata = { promptTokenCount: 100, totalTokenCount: 100 };
+      const events = blocked
+        ? [{ promptFeedback: { blockReason: "SAFETY" }, usageMetadata }]
+        : [
+            { usageMetadata },
+            {
+              candidates: [
+                { finishReason: "STOP", content: { parts: [{ text: "ok" }] } },
+              ],
+            },
+          ];
+      const fetch = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+          new Response(
+            events
+              .map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`)
+              .join(""),
+          ),
+      );
+      const config = { model: "test-model", explicitCaching: false };
+      const call = createCacheEnabledGeminiModelCaller(
+        {
+          name: "gemini",
+          variant: "test",
+          baseURL: "https://example.test",
+          apiKey: "test",
+        },
+        config,
+      );
+      const onUsage = t.mock.fn();
+
+      // when:
+      const result = await call(config, { messages: [], onUsage });
+
+      // then:
+      assert.equal(result instanceof Error, blocked);
+      assert.equal(fetch.mock.callCount(), 1);
+      assert.equal(onUsage.mock.callCount(), blocked ? 1 : 0);
+    },
+  );
+}
+
 test("a dedicated Gemini review caller leaves the agent's explicit cache available", async (t) => {
   // given:
   /** @type {import("../model.definition").ModelDefinition} */
@@ -42,7 +93,12 @@ test("a dedicated Gemini review caller leaves the agent's explicit cache availab
       }
       modelRequests.push(JSON.parse(body));
       const event = {
-        candidates: [{ content: { role: "model", parts: [{ text: "ok" }] } }],
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { role: "model", parts: [{ text: "ok" }] },
+          },
+        ],
         usageMetadata: {
           promptTokenCount: modelRequests.length < 3 ? 5000 : 20,
         },
@@ -155,7 +211,12 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
           finishReason: first ? "MALFORMED_FUNCTION_CALL" : "STOP",
         },
       ],
-      usageMetadata: {},
+      usageMetadata: {
+        promptTokenCount: 100,
+        candidatesTokenCount: first ? 20 : 25,
+        toolUsePromptTokenCount: 10,
+        totalTokenCount: first ? 130 : 135,
+      },
     };
     return new Response(`data: ${JSON.stringify(event)}\r\n\r\n`);
   });
@@ -174,11 +235,17 @@ test("omits Gemini generation content from retry diagnostics", async (t) => {
   );
 
   // when: retrying the malformed generation without a partial output callback
-  const result = await callModel(config, { messages: [] });
+  const onUsage = t.mock.fn();
+  const result = await callModel(config, { messages: [], onUsage });
 
   // then: the call succeeds and the diagnostic contains only the error name
   assert.ok(!(result instanceof Error));
   assert.equal(fetchMock.mock.callCount(), 2);
+  assert.deepEqual(
+    onUsage.mock.calls.map(({ arguments: [usage] }) => usage.totalTokenCount),
+    [130, 135],
+  );
+  assert.equal(result.providerTokenUsage?.toolUsePromptTokenCount, 10);
   const output = diagnostic.mock.calls
     .flatMap((call) => call.arguments)
     .join("\n");

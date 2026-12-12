@@ -3,7 +3,9 @@ import test, { describe } from "node:test";
 import {
   chatCompletionChunks,
   modelStreamResponse,
+  networkStreamError,
   skipRetryDelays,
+  sseChunks,
 } from "./modelCall.test.fixtures.mjs";
 import { callOpenAIChatCompletionsModel } from "./openaiChatCompletions.mjs";
 
@@ -74,3 +76,53 @@ describe("callOpenAIChatCompletionsModel network failures", () => {
     assert.equal(fetchCount, 1);
   });
 });
+
+for (const done of [true, false]) {
+  test(
+    done
+      ? "does not read past DONE"
+      : "keeps final usage when the connection fails before DONE",
+    async (t) => {
+      // given:
+      skipRetryDelays(t);
+      t.mock.method(console, "error", () => {});
+      const usage = {
+        prompt_tokens: 8,
+        completion_tokens: 2,
+        total_tokens: 10,
+      };
+      const first = [
+        ...chatCompletionChunks("completed"),
+        ...sseChunks([{ choices: [], usage }]),
+        ...(done ? [new TextEncoder().encode("data: [DONE]\n\n")] : []),
+      ];
+      const send = t.mock.fn(async () =>
+        send.mock.callCount() === 0
+          ? modelStreamResponse(first, networkStreamError())
+          : modelStreamResponse(chatCompletionChunks("recovered")),
+      );
+      t.mock.method(globalThis, "fetch", send);
+      const onUsage = t.mock.fn();
+
+      // when:
+      const result = await callOpenAIChatCompletionsModel(
+        {
+          name: "openai-compatible",
+          variant: "test",
+          baseURL: "https://example.test",
+          apiKey: "key",
+        },
+        { model: "fixture" },
+        { messages: [], onUsage },
+      );
+
+      // then:
+      assert.ok(!(result instanceof Error));
+      assert.equal(send.mock.callCount(), done ? 1 : 2);
+      assert.deepEqual(
+        onUsage.mock.calls.map(({ arguments: args }) => args),
+        [[usage]],
+      );
+    },
+  );
+}

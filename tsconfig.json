@@ -1,5 +1,11 @@
 {
-  "include": ["src/**/*", "e2e/**/*", "scripts/**/*", "testReporter.mjs"],
+  "include": [
+    "src/**/*",
+    "e2e/**/*",
+    "evals/model-review/*",
+    "scripts/**/*",
+    "testReporter.mjs"
+  ],
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,

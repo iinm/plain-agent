@@ -1,0 +1,15 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "--unmask"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "docs/logging-schema.md"
+  ]
+}

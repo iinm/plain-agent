@@ -96,6 +96,131 @@ for (const provider of streamProviders()) {
   });
 }
 
+for (const provider of streamProviders().filter(
+  ({ name }) => name === "Anthropic" || name === "Gemini",
+)) {
+  test(`${provider.name} rejects an unfinished response`, async (t) => {
+    // given:
+    const call = await provider.setup(t, "unfinished");
+    const onUsage = t.mock.fn();
+    const text = JSON.stringify({ verdict: "pass", reason: "Looks complete." });
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(
+        provider.chunks(text, false),
+        undefined,
+        provider.contentType,
+      ),
+    );
+
+    // when:
+    const result = await call({ messages: [], onUsage });
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /did not (complete|finish)/);
+    assert.equal(onUsage.mock.callCount(), 0);
+  });
+}
+
+test("Anthropic reports final cumulative usage without reading past message_stop", async (t) => {
+  // given:
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        role: "assistant",
+        content: [],
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "ok" },
+    },
+    { type: "message_delta", delta: {}, usage: { output_tokens: 5 } },
+    {
+      type: "message_delta",
+      delta: {},
+      usage: { input_tokens: 20, output_tokens: 25 },
+    },
+    { type: "message_stop" },
+  ];
+  const fetchMock = t.mock.method(globalThis, "fetch", async () =>
+    modelStreamResponse(sseChunks(events), networkStreamError()),
+  );
+  const onUsage = t.mock.fn();
+
+  // when:
+  const result = await callAnthropicModel(
+    {
+      name: "anthropic",
+      variant: "mock",
+      baseURL: "https://example.test",
+      apiKey: "mock",
+    },
+    { model: "mock", max_tokens: 50 },
+    { messages: [], onUsage },
+  );
+
+  // then:
+  assert.ok(!(result instanceof Error));
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.deepEqual(result.providerTokenUsage, {
+    input_tokens: 20,
+    output_tokens: 25,
+  });
+  assert.deepEqual(
+    onUsage.mock.calls.map(({ arguments: args }) => args),
+    [[result.providerTokenUsage]],
+  );
+});
+
+test("Anthropic rejects a malformed content sequence without logging its contents", async (t) => {
+  // given:
+  const sentinel = "synthetic-response-secret";
+  const events = [
+    { type: "message_start", message: { role: "assistant", content: [] } },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: sentinel },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "valid-looking reply" },
+    },
+    { type: "message_stop" },
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    modelStreamResponse(sseChunks(events)),
+  );
+  const log = t.mock.method(console, "error", () => {});
+
+  // when:
+  const result = await callAnthropicModel(
+    {
+      name: "anthropic",
+      variant: "mock",
+      baseURL: "https://example.test",
+      apiKey: "mock",
+    },
+    { model: "mock", max_tokens: 50 },
+    { messages: [] },
+  );
+
+  // then:
+  assert.ok(result instanceof Error);
+  assert.match(result.message, /content delta without a content block/);
+  assert.ok(!result.message.includes(sentinel));
+  assert.ok(
+    !JSON.stringify(log.mock.calls.map(({ arguments: args }) => args)).includes(
+      sentinel,
+    ),
+  );
+});
+
 /**
  * @returns {{
  *   name: string,
