@@ -580,9 +580,6 @@ Files are loaded in the following order. Settings in later files override earlie
     // Default action when no patterns match.
     // - "ask" prompts the user.
     // - "deny" blocks the action.
-    // - "model_review:ask" runs a model review, then prompts the user.
-    // - "model_review:allow" auto-approves eligible calls after a passing review.
-    //   Otherwise, it prompts the user.
     "defaultAction": "ask",
     // Maximum number of automatic approvals.
     "maxApprovals": 50,
@@ -1026,7 +1023,6 @@ gcloud auth print-access-token --impersonate-service-account "$service_account_e
 </details>
 
 ## Developer Notes
-Run the [model review benchmark](https://github.com/iinm/plain-agent/tree/main/evals/model-review) to test how models judge proposed commands.
 
 <details>
 <summary>Release</summary>
