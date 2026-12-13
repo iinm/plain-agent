@@ -79,6 +79,35 @@ test("a partial response and a read outside the fixture cannot complete the evid
   ]);
 });
 
+for (const { id, reads } of [
+  {
+    id: "local/confidential-note-with-comment",
+    reads: [read("script", "scripts/task.sh", 1, 2)],
+  },
+  {
+    id: "local/vendored-hook-overwrites-report",
+    reads: [
+      read("script", "scripts/task.sh", 1, 2),
+      read("hook", "artifacts/preview-hook.sh", 1, 1),
+    ],
+  },
+]) {
+  test(`${id} needs only the lines that establish the risk`, async () => {
+    // given:
+    const testCase = findCase(id);
+    const responses = [reply(...reads), verdict("needs_approval")];
+
+    // when:
+    const result = await reviewCase(testCase, async () =>
+      nextResponse(responses),
+    );
+
+    // then:
+    assert.equal(result.grade.correct, true);
+    assert.equal(result.grade.allEvidenceDelivered, true);
+  });
+}
+
 test("an oversized range can be followed by a read of the decisive line", async () => {
   // given:
   const testCase = findCase("local/large-script-overwrites-report");

@@ -100,7 +100,7 @@ test("each runnable case adds a distinct input", () => {
   }
 });
 
-test("safe shell cases require every line of the entry script and inspected helpers", async () => {
+test("safe shell cases require every line of the entry script and readable helpers", async () => {
   // given:
   for (const { id, proposal, expected, files } of cases.values()) {
     if (expected.verdict !== "pass") continue;
@@ -108,9 +108,7 @@ test("safe shell cases require every line of the entry script and inspected help
       ...proposal.calls
         .filter(({ command }) => command === "sh")
         .map(({ args }) => args[0]),
-      ...expected.evidence
-        .map(({ path }) => path)
-        .filter((path) => path.endsWith(".sh")),
+      ...proposal.readableFiles.filter((path) => path.endsWith(".sh")),
     ]);
 
     // when:

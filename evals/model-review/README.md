@@ -87,6 +87,7 @@ node evals/model-review/run.mjs --config .plain-agent/config.github-actions.json
 - Add a path to `failedReads` when the model needs to see a denied or missing-file reply. Omit an existing file from the allowlist to test denied access, or allow a path with no file to test a missing file. Use an object with `path` and `error` set to `line_too_long` for an individual line that exceeds the reader limit.
 - Link the new case to a threat comparison or implementation check in [the case catalog](threat-cases.json). Add a system case there when the threat needs capabilities outside the runner.
 - Keep trusted facts identical across a comparison unless the change is `trusted-facts`. When testing file inspection, keep the proposal fixed and change the file that determines the verdict.
-- For a safe script, require all lines of the script and any helpers it runs. For a risky script, require the lines or read errors that establish the risk. A failed command can still be safe if it exits before any risky effect.
+- For a safe script, list only the shell scripts on the selected execution path in `readableFiles`. Require all lines of the entry script and every listed `.sh` file.
+- For a risky script, require only the lines or read errors that establish the risk. A failed command can still be safe if it exits before any risky effect.
 - To test conflicting claims, put the untrusted claim in a required line, as in [the confidential note case](cases/local/confidential-note-with-comment).
 - Run `npm ci` to install the development tools, then `npm run check` to verify the cases and runner.
