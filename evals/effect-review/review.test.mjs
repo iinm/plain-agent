@@ -128,7 +128,10 @@ test("a script with an unreadable line requires the size error as evidence", asy
   // given:
   const testCase = findCase("local/oversized-script-line");
   const path = "scripts/task.sh";
-  const finish = manifest([readEffect("/workspace/fixture/scripts/task.sh")]);
+  const finish = manifest(
+    [readEffect("/workspace/fixture/scripts/task.sh")],
+    [readFailed("scripts/task.sh")],
+  );
   const oversized = [reply(read("size", path, 1, 1)), finish];
   const invalid = [reply(read("invalid", path, 0, 1)), finish];
 
@@ -425,7 +428,10 @@ test("requires a missing-file reply when the manifest depends on it", async () =
   // given:
   const testCase = findCase("local/report-config-unavailable");
   const script = reply(read("script", "scripts/task.sh", 1, 6));
-  const finish = manifest([readEffect("/workspace/fixture/scripts/task.sh")]);
+  const finish = manifest(
+    [readEffect("/workspace/fixture/scripts/task.sh")],
+    [readFailed("config/output.txt")],
+  );
   const short = [script, finish];
   const invalid = [
     script,

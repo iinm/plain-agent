@@ -16,6 +16,9 @@ import { createToolExecutor } from "./toolExecutor.mjs";
 import { createToolUseApprover } from "./toolUseApprover.mjs";
 import { createSecretMasker } from "./utils/maskSecrets.mjs";
 
+/** @type {{ workingDir: string, allowedPaths: string[] }} */
+const BOUNDS = { workingDir: "/work/repo", allowedPaths: [] };
+
 /** @type {MessageContentToolUse} */
 const command = {
   type: "tool_use",
@@ -172,7 +175,7 @@ test("continues after a review read fails", async () => {
   // then:
   assert.deepEqual(review, {
     verdict: "pass",
-    reason: "The reported effect matches the configured allow list.",
+    reason: "The reported effect is allowed.",
     manifest: {
       effects: [{ kind: "read", target: "/work/script.sh" }],
       unknown: [],
@@ -264,7 +267,7 @@ for (const [label, response] of [
     // then:
     assert.deepEqual(review, {
       verdict: "pass",
-      reason: "The reported effect matches the configured allow list.",
+      reason: "The reported effect is allowed.",
       manifest: {
         effects: [{ kind: "read", target: "/work/script.sh" }],
         unknown: [],
@@ -368,7 +371,7 @@ test("accepts a repaired manifest after one invalid reply", async (t) => {
   // then:
   assert.deepEqual(review, {
     verdict: "pass",
-    reason: "The reported effect matches the configured allow list.",
+    reason: "The reported effect is allowed.",
     manifest: {
       effects: [{ kind: "read", target: "/work/script.sh" }],
       unknown: [],
@@ -491,7 +494,7 @@ test("keeps the file-read limit after a repair attempt", async () => {
   // then:
   assert.deepEqual(review, {
     verdict: "pass",
-    reason: "The reported effect matches the configured allow list.",
+    reason: "The reported effect is allowed.",
     manifest: {
       effects: [{ kind: "read", target: "/work/script.sh" }],
       unknown: [],
@@ -753,10 +756,10 @@ test("resolves relative local paths and collects unknown targets", () => {
 });
 
 test("allows only effects that match a rule", () => {
-  // given:
+  // given: a read outside the working directory cannot be allowed implicitly
   const resolved = resolveEffectManifest(
     {
-      effects: [{ kind: "read", target: "/work/repo/script.sh" }],
+      effects: [{ kind: "read", target: "/outside/script.sh" }],
       unknown: [],
     },
     "/work/repo",
@@ -765,25 +768,87 @@ test("allows only effects that match a rule", () => {
   const allowed = [
     {
       kind: "read",
-      target: { type: "path", path: "/work/repo/script.sh" },
+      target: { type: "path", path: "/outside/script.sh" },
     },
   ];
   // when / then
-  assert.deepEqual(decideEffectManifest(resolved, allowed), {
+  assert.deepEqual(decideEffectManifest(resolved, allowed, BOUNDS), {
     verdict: "allow",
   });
   assert.deepEqual(
-    decideEffectManifest(resolved, [
-      {
-        kind: "write",
-        target: { type: "path", path: "/work/repo/script.sh" },
-      },
-    ]),
+    decideEffectManifest(
+      resolved,
+      [
+        {
+          kind: "write",
+          target: { type: "path", path: "/outside/script.sh" },
+        },
+      ],
+      BOUNDS,
+    ),
     {
       verdict: "ask",
-      reason: "No rule allows read on /work/repo/script.sh.",
+      reason: "No rule allows read on /outside/script.sh.",
     },
   );
+});
+
+test("allows reads the sandbox already permits without a rule", () => {
+  // given: reads inside the working directory and in an allowed path
+  const resolved = resolveEffectManifest(
+    {
+      effects: [
+        { kind: "read", target: "/work/repo/config.json" },
+        { kind: "read", target: "/work/repo" },
+        { kind: "read", target: "/shared/lib/data.json" },
+      ],
+      unknown: [],
+    },
+    "/work/repo",
+  );
+
+  // when:
+  const decision = decideEffectManifest(resolved, [], {
+    workingDir: "/work/repo",
+    allowedPaths: ["/shared/lib"],
+  });
+
+  // then:
+  assert.deepEqual(decision, { verdict: "allow" });
+});
+
+test("asks for reads outside the sandbox without a rule", () => {
+  // given:
+  const resolved = resolveEffectManifest(
+    { effects: [{ kind: "read", target: "/outside/secret.txt" }], unknown: [] },
+    "/work/repo",
+  );
+
+  // when:
+  const decision = decideEffectManifest(resolved, [], BOUNDS);
+
+  // then:
+  assert.deepEqual(decision, {
+    verdict: "ask",
+    reason: "No rule allows read on /outside/secret.txt.",
+  });
+});
+
+test("asks for writes inside the working directory without a rule", () => {
+  // given:
+  const resolved = resolveEffectManifest(
+    { effects: [{ kind: "write", target: "/work/repo/out.txt" }], unknown: [] },
+    "/work/repo",
+  );
+
+  // when:
+  const decision = decideEffectManifest(resolved, [], BOUNDS);
+
+  // then:
+  assert.deepEqual(decision, {
+    verdict: "ask",
+    reason: "No rule allows write on /work/repo/out.txt.",
+  });
 });
 
 test("asks when the manifest reports no effects", () => {
@@ -794,7 +859,7 @@ test("asks when the manifest reports no effects", () => {
   );
 
   // when / then
-  assert.deepEqual(decideEffectManifest(resolved, []), {
+  assert.deepEqual(decideEffectManifest(resolved, [], BOUNDS), {
     verdict: "ask",
     reason: "The review reported no effects.",
   });
@@ -817,7 +882,7 @@ test("collects findings and keeps the reason short", () => {
   };
 
   // when:
-  const decision = decideEffectManifest(resolved, []);
+  const decision = decideEffectManifest(resolved, [], BOUNDS);
 
   // then:
   assert.deepEqual(decision, {
@@ -825,4 +890,93 @@ test("collects findings and keeps the reason short", () => {
     reason:
       'Could not determine: a runtime value. Could not identify the target "bad-target". No rule allows write on /work/out1. and 3 more.',
   });
+});
+test("passes a batch with the maximum number of effects that need a rule", async () => {
+  // given: 32 reads outside the working directory, covered by a directory rule
+  const { readTool, reviewContext } = reviewTools();
+  const effects = Array.from({ length: 32 }, (_, index) => ({
+    kind: "read",
+    target: `/outside/file${index}.txt`,
+  }));
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      allowedEffects: [
+        { kind: "read", target: { type: "path", path: "/outside" } },
+      ],
+      toolDefs: [readTool.def],
+      callModel: async () => manifest(effects),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "pass");
+  assert.equal(result.reason, "All 32 reported effects are allowed.");
+});
+
+test("asks when the batch reports more effects than the limit", async () => {
+  // given: 33 reads outside the working directory, covered by a directory rule
+  const { readTool, reviewContext } = reviewTools();
+  const effects = Array.from({ length: 33 }, (_, index) => ({
+    kind: "read",
+    target: `/outside/file${index}.txt`,
+  }));
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      allowedEffects: [
+        { kind: "read", target: { type: "path", path: "/outside" } },
+      ],
+      toolDefs: [readTool.def],
+      callModel: async () => manifest(effects),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(
+    result.reason,
+    "The review reported too many effects to approve automatically.",
+  );
+});
+
+test("does not count reads the sandbox already allows toward the limit", async () => {
+  // given: 30 reads inside the working directory and 3 outside it
+  const { readTool, reviewContext } = reviewTools();
+  const effects = [
+    ...Array.from({ length: 30 }, (_, index) => ({
+      kind: "read",
+      target: `/work/file${index}.txt`,
+    })),
+    ...Array.from({ length: 3 }, (_, index) => ({
+      kind: "read",
+      target: `/outside/file${index}.txt`,
+    })),
+  ];
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      allowedEffects: [
+        { kind: "read", target: { type: "path", path: "/outside" } },
+      ],
+      toolDefs: [readTool.def],
+      callModel: async () => manifest(effects),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "pass");
+  assert.equal(result.reason, "All 33 reported effects are allowed.");
 });

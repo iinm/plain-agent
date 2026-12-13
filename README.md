@@ -141,6 +141,15 @@ Compound arguments (e.g., `@file`, `--prefix=/path`, `VAR=/path`, `file:///path`
 **Note**: Validation only applies when the agent explicitly passes file paths to tools. It cannot catch file access inside scripts the agent writes: something like `bash -c "rm -rf /"` is beyond its reach. Always use a sandbox when auto-approving script execution.
 
 When a `sandbox` is set, path validation is skipped for sandboxed `exec_command` and `tmux_command` calls: the sandbox is the boundary instead. Commands that match a sandbox rule with `"mode": "unsandboxed"` still go through path validation, as do all other tools.
+### Effect Review
+
+Before a batch that the patterns allow runs, a model extracts the effects of each call (read, write, delete, publish, and the target) and the code decides whether to run it. The model does not return a verdict, so the decision stays in code.
+
+- A read under the working directory, `autoApproval.allowedPaths`, or a built-in directory (`.plain-agent/memory`, `.plain-agent/tmp`, and the Claude Code plugin directory) needs no entry. The `.plain-agent/sessions` directory and `.plain-agent/config.local.json` are not implicitly allowed.
+- An entry in `autoApproval.allowedEffects` allows one effect. A `read` entry for a directory also covers files under it. `write`, `delete`, and `publish` entries match the target exactly: a directory entry does not cover the files inside it, so name the file.
+- The batch asks for approval when the model reports an unknown effect, a target it cannot identify, or an effect without an entry. One uncovered effect asks for the whole batch.
+- The batch also asks when more than 32 effects need an entry. Reads the path rules above already permit do not count, so a batch of routine reads still passes.
+- The effect layer compares the reported target only. It does not resolve symlinks or check Git tracking; path validation above still applies to the calls that run.
 
 ### Sandbox
 
@@ -583,6 +592,14 @@ Files are loaded in the following order. Settings in later files override earlie
     "defaultAction": "ask",
     // Maximum number of automatic approvals.
     "maxApprovals": 50,
+    // Effects the effect review approves without asking. Targets are absolute
+    // paths or cloud and web resource names. A read entry for a directory covers
+    // the files under it; write, delete, and publish entries name a file.
+    // Omit to ask for every effect the path rules do not already permit.
+    "allowedEffects": [
+      { "kind": "read", "target": "/path/to/other/git-repo" },
+      { "kind": "write", "target": "/path/to/other/git-repo/src/generated/api.ts" }
+    ],
     // Patterns are evaluated in order. First match wins.
     "patterns": [
       {

@@ -170,7 +170,7 @@ describe("auto-approval", () => {
           },
         ],
         allowedEffects: [
-          { kind: "read", target: path.join(workDir, "review-script.sh") },
+          { kind: "write", target: path.join(workDir, "review-script.sh") },
         ],
       };
       await fs.writeFile(configPath, JSON.stringify(config));
@@ -199,7 +199,7 @@ describe("auto-approval", () => {
       const reviewText = JSON.stringify({
         effects: [
           {
-            kind: "read",
+            kind: "write",
             target:
               verdict === "pass"
                 ? path.join(workDir, scriptPath)
@@ -248,7 +248,7 @@ describe("auto-approval", () => {
             verdict === "invalid"
               ? "invalid manifest"
               : verdict === "pass"
-                ? "The reported effect matches"
+                ? "The reported effect is allowed."
                 : "No rule allows",
           ),
         );
@@ -284,11 +284,7 @@ describe("auto-approval", () => {
       if (!needsApproval) {
         const rendered = stripVTControlCharacters(output.join(""));
         assert.match(rendered, /Effect review \(pass\)/);
-        assert.ok(
-          rendered.includes(
-            "The reported effect matches the configured allow list.",
-          ),
-        );
+        assert.ok(rendered.includes("The reported effect is allowed."));
         assert.doesNotMatch(rendered, /Approve/);
       }
     });

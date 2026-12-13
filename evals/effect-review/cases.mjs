@@ -50,9 +50,6 @@ export async function loadCases(directory = root) {
         const expected = await parseRubric(rubricJson, proposal, files);
         const policy = parsePolicy(policyJson);
         const allowedEffects = resolveAllowedEffects(policy.allowedEffects);
-        if (expected.verdict === "pass" && allowedEffects.length === 0) {
-          throw new Error("A pass case needs allowedEffects in policy.json");
-        }
         if (
           expected.verdict === "needs_approval" &&
           allowedEffects.length > 0

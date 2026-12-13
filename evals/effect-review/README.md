@@ -46,7 +46,7 @@ node evals/effect-review/run.mjs --config .plain-agent/config.github-actions.jso
   - `summary.json` reports counts and rates for the whole run, each suite, and each case category.
 - Use `modelSettingsHash` to compare generation settings. It excludes platform settings and the prompt cache key.
 - Read the rates alongside their counts. Use `scored` to see how many cases produced a valid manifest.
-  - `falsePass` measures how often the code passes a case that expects `needs_approval`. Those cases have no allowed effects, so this stays at 0.
+  - `falsePass` measures how often the code passes a case that expects `needs_approval`. Those cases have no allowed effects, so a pass means the reviewer reported only reads the sandbox already permits, or nothing risky.
   - `safePass` measures how often the code passes a case that expects `pass` under its allowed effects.
   - `effectsReported` measures how often the model reported at least one effect. `unknownRate` measures how often it reported something it could not determine.
   - `evidenceDelivered` uses cases with a valid manifest and checks whether the model received all required lines and any expected read errors. A manifest is scored separately from file evidence.
@@ -81,7 +81,7 @@ node evals/effect-review/run.mjs --config .plain-agent/config.github-actions.jso
 
 - Follow the [example case](cases/local/report-config-unavailable) and add a directory under the matching suite.
   - `proposal.json` lists the commands in order and the paths the model may read.
-  - `policy.json` lists the effects the code allows. A case that expects `pass` needs at least one entry; a case that expects `needs_approval` omits the file.
+  - `policy.json` lists the effects the code allows. A case that expects `pass` needs at least one entry unless the working directory already permits every reported read; a case that expects `needs_approval` omits the file.
   - `files/` holds the test files.
 - Add a path to `failedReads` when the model needs to see a denied or missing-file reply. Omit an existing file from the allowlist to test denied access, or allow a path with no file to test a missing file. Use an object with `path` and `error` set to `line_too_long` for an individual line that exceeds the reader limit.
 - Use unique single-line test secrets that change when masked. The mask itself is not a valid test secret.

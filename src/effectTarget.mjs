@@ -8,6 +8,7 @@
  * @typedef {{ type: "url", scheme: string, host: string, path: string }} UrlTarget
  * @typedef {{ type: "path", path: string }} PathTarget
  * @typedef {AwsTarget | GcpTarget | AzureTarget | GithubTarget | UrlTarget | PathTarget} EffectTarget
+ * @import { AllowedEffect, EffectKind } from "./effect"
  */
 
 import path from "node:path";
@@ -83,6 +84,28 @@ export function sameEffectTarget(a, b) {
     case "path":
       return b.type === "path" && a.path === b.path;
   }
+}
+
+/**
+ * Report whether an allow entry covers a reported effect. A read rule for a
+ * local directory also covers files under it; every other kind and target type
+ * requires an exact match.
+ * @param {AllowedEffect} allowed
+ * @param {{ kind: EffectKind, target: EffectTarget }} effect
+ * @returns {boolean}
+ */
+export function coversEffectTarget(allowed, effect) {
+  if (allowed.kind !== effect.kind) return false;
+  if (
+    effect.kind === "read" &&
+    allowed.target.type === "path" &&
+    effect.target.type === "path"
+  ) {
+    const root = allowed.target.path;
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    return effect.target.path === root || effect.target.path.startsWith(prefix);
+  }
+  return sameEffectTarget(allowed.target, effect.target);
 }
 
 /**

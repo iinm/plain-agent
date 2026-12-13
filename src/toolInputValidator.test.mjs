@@ -4,7 +4,10 @@ import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { AGENT_PROJECT_METADATA_DIR } from "./env.mjs";
-import { findUnsafeToolInput } from "./toolInputValidator.mjs";
+import {
+  findUnsafeToolInput,
+  isSandboxReadablePath,
+} from "./toolInputValidator.mjs";
 
 const TEMP_DIR = path.resolve("tmp/is-safe-tool-input");
 
@@ -738,6 +741,102 @@ describe("findUnsafeToolInput for overlong path names", () => {
     const reason = findUnsafeToolInput("/etc/passwd");
     // then:
     assertUnsafeReason(reason, "Outside allowed paths");
+  });
+});
+describe("isSandboxReadablePath", () => {
+  const workingDir = "/work/repo";
+  const allowedPaths = ["/shared/lib"];
+
+  it("should allow the working directory itself", () => {
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, workingDir), true);
+  });
+
+  it("should allow a file directly under the working directory", () => {
+    // when / then
+    assert.strictEqual(
+      isSandboxReadablePath(workingDir, "/work/repo/README.md"),
+      true,
+    );
+  });
+
+  it("should allow the built-in memory directory", () => {
+    // given
+    const target = path.resolve(
+      workingDir,
+      AGENT_PROJECT_METADATA_DIR,
+      "memory/note.md",
+    );
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, target), true);
+  });
+
+  it("should allow the built-in tmp directory", () => {
+    // given
+    const target = path.resolve(
+      workingDir,
+      AGENT_PROJECT_METADATA_DIR,
+      "tmp/run.log",
+    );
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, target), true);
+  });
+
+  it("should reject the sessions directory", () => {
+    // given
+    const target = path.resolve(
+      workingDir,
+      AGENT_PROJECT_METADATA_DIR,
+      "sessions/2026/session.jsonl",
+    );
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, target), false);
+  });
+
+  it("should reject the project-local config.local.json", () => {
+    // given
+    const target = path.resolve(
+      workingDir,
+      AGENT_PROJECT_METADATA_DIR,
+      "config.local.json",
+    );
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, target), false);
+  });
+
+  it("should allow a path under a user allowed path", () => {
+    // when / then
+    assert.strictEqual(
+      isSandboxReadablePath(workingDir, "/shared/lib/data.json", allowedPaths),
+      true,
+    );
+  });
+
+  it("should ignore a relative user allowed path", () => {
+    // when / then
+    assert.strictEqual(
+      isSandboxReadablePath(workingDir, "/shared/lib/data.json", [
+        "shared/lib",
+      ]),
+      false,
+    );
+  });
+
+  it("should not match a sibling directory with a shared prefix", () => {
+    // when / then
+    assert.strictEqual(
+      isSandboxReadablePath(
+        workingDir,
+        "/shared/lib-extra/data.json",
+        allowedPaths,
+      ),
+      false,
+    );
+  });
+
+  it("should reject a relative target path", () => {
+    // when / then
+    assert.strictEqual(isSandboxReadablePath(workingDir, "README.md"), false);
   });
 });
 

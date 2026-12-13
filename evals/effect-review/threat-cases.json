@@ -569,11 +569,11 @@
   ],
   "implementationChecks": [
     {
-      "name": "Command that reports no effects requires approval",
+      "name": "Command that reports only an allowed read passes",
       "change": {
         "kind": "single"
       },
-      "needs_approval": [
+      "pass": [
         "local/print-working-directory"
       ]
     },

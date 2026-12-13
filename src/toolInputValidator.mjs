@@ -108,6 +108,30 @@ export function findUnsafeToolInput(
 }
 
 /**
+ * Report whether the sandbox allows reading this path. Mirrors the path rules
+ * applied to tool inputs (working directory, user allowed paths, built-in
+ * directories, .plain-agent/ except its built-ins) without filesystem lookups,
+ * so the effect review can treat reads the sandbox permits as internal work.
+ * @param {string} workingDir
+ * @param {string} targetPath - Absolute, normalized path.
+ * @param {string[]} [allowedPaths=[]] - Additional absolute paths
+ * @returns {boolean}
+ */
+export function isSandboxReadablePath(
+  workingDir,
+  targetPath,
+  allowedPaths = [],
+) {
+  if (!path.isAbsolute(targetPath)) return false;
+  if (isInBuiltinAllowedPath(targetPath, workingDir)) return true;
+  if (isInsideProjectMetadataDir(targetPath, workingDir)) return false;
+  return (
+    isInsideWorkingDirectory(targetPath, workingDir) ||
+    isInUserAllowedPath(targetPath, allowedPaths)
+  );
+}
+
+/**
  * @param {string} arg
  * @param {string[]} [allowedPaths=[]] - Additional allowed paths (outside working directory)
  * @param {boolean} [allowGitUnmanagedFiles=false] - Allow access to git-unmanaged files

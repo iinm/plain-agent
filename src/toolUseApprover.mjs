@@ -98,6 +98,7 @@ export function createToolUseApprover({
           {
             ...context,
             allowedEffects,
+            allowedPaths,
             canReadForEffectReview,
             verifyFileReads: !requiresManualApproval.includes(true),
           },

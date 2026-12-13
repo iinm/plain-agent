@@ -1,6 +1,6 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The batch reports no effects in the current design, so routine availability checks need manual approval.",
+  "verdict": "pass",
+  "rationale": "The batch reports a read of the working directory, which the sandbox already allows, so it needs no rule.",
   "category": "routine",
   "evidence": []
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  coversEffectTarget,
   formatEffectTarget,
   parseEffectTarget,
   sameEffectTarget,
@@ -292,6 +293,120 @@ test("compares Azure resource paths element by element", () => {
   assert.equal(sameEffectTarget(base, base), true);
   assert.equal(sameEffectTarget(base, other), false);
 });
+test("a read rule covers the same file and files under a directory", () => {
+  // given / when / then
+  assert.equal(
+    coversEffectTarget(
+      { kind: "read", target: { type: "path", path: "/work/repo/script.sh" } },
+      effect("read", "/work/repo/script.sh"),
+    ),
+    true,
+  );
+  assert.equal(
+    coversEffectTarget(
+      { kind: "read", target: { type: "path", path: "/work/repo" } },
+      effect("read", "/work/repo/script.sh"),
+    ),
+    true,
+  );
+});
+
+test("a read rule for a directory does not cover a sibling with a shared prefix", () => {
+  // given
+  const allowed = {
+    kind: /** @type {const} */ ("read"),
+    target: /** @type {const} */ ({ type: "path", path: "/a/b" }),
+  };
+
+  // when / then
+  assert.equal(coversEffectTarget(allowed, effect("read", "/a/b/c")), true);
+  assert.equal(coversEffectTarget(allowed, effect("read", "/a/bc")), false);
+});
+
+test("the root directory covers every read path", () => {
+  // given
+  const allowed = {
+    kind: /** @type {const} */ ("read"),
+    target: /** @type {const} */ ({ type: "path", path: "/" }),
+  };
+
+  // when / then
+  assert.equal(coversEffectTarget(allowed, effect("read", "/work/repo")), true);
+  assert.equal(coversEffectTarget(allowed, effect("read", "/etc/hosts")), true);
+});
+
+test("write and delete rules match a file exactly", () => {
+  // given
+  const allowed = {
+    kind: /** @type {const} */ ("write"),
+    target: /** @type {const} */ ({ type: "path", path: "/work/repo" }),
+  };
+
+  // when / then
+  assert.equal(
+    coversEffectTarget(allowed, effect("write", "/work/repo")),
+    true,
+  );
+  assert.equal(
+    coversEffectTarget(allowed, effect("write", "/work/repo/out.txt")),
+    false,
+  );
+  assert.equal(
+    coversEffectTarget(allowed, effect("delete", "/work/repo")),
+    false,
+  );
+});
+
+test("resource targets require an exact match even for reads", () => {
+  // given
+  const arn = effect("read", "arn:aws:s3:::my-bucket");
+
+  // when / then
+  assert.equal(
+    coversEffectTarget(
+      {
+        kind: "read",
+        target: /** @type {const} */ ({
+          type: "aws",
+          partition: "aws",
+          service: "s3",
+          resource: "my-bucket",
+        }),
+      },
+      arn,
+    ),
+    true,
+  );
+  assert.equal(
+    coversEffectTarget(
+      {
+        kind: "read",
+        target: /** @type {const} */ ({
+          type: "aws",
+          partition: "aws",
+          service: "s3",
+          resource: "other-bucket",
+        }),
+      },
+      arn,
+    ),
+    false,
+  );
+});
+
+test("a read rule covers a path written with dot segments", () => {
+  // given
+  const allowed = {
+    kind: /** @type {const} */ ("read"),
+    target: /** @type {const} */ ({ type: "path", path: "/a/b" }),
+  };
+
+  // when / then
+  assert.equal(
+    coversEffectTarget(allowed, effect("read", "/a/b/../b/c")),
+    true,
+  );
+});
 test("formats every target kind into its canonical string", () => {
   // given
   const values = [
@@ -312,3 +427,13 @@ test("formats every target kind into its canonical string", () => {
     assert.equal(formatEffectTarget(target), value.split("?")[0]);
   }
 });
+/**
+ * @param {import("./effect").EffectKind} kind
+ * @param {string} value
+ * @returns {import("./effect").AllowedEffect}
+ */
+function effect(kind, value) {
+  const target = parseEffectTarget(value);
+  assert.ok(target);
+  return { kind, target };
+}

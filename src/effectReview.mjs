@@ -9,17 +9,19 @@
 import path from "node:path";
 import { styleText } from "node:util";
 import {
+  coversEffectTarget,
   formatEffectTarget,
   parseEffectTarget,
-  sameEffectTarget,
 } from "./effectTarget.mjs";
 import { redactedOutputMessage } from "./toolExecutor.mjs";
+import { isSandboxReadablePath } from "./toolInputValidator.mjs";
 import { readFileToolName } from "./tools/readFile.mjs";
 import { noThrow, noThrowSync } from "./utils/noThrow.mjs";
 
 const MAX_REVIEW_READS = 12;
 const MAX_REVIEW_REPAIRS = 1;
 const MAX_FINDINGS = 3;
+const MAX_VERIFIED_EFFECTS = 32;
 const REVIEW_TIMEOUT_MS = 60_000;
 const EFFECT_KINDS = new Set(["read", "write", "publish", "delete"]);
 const REVIEW_PROMPT = `You extract the effects of a batch of proposed tool calls before execution.
@@ -93,6 +95,7 @@ Each example below is a complete response for a different batch.
 /** @typedef {{ effects: ResolvedEffect[], unknown: ManifestUnknown[], invalidTargets: string[] }} ResolvedManifest */
 /** @typedef {{ verdict: "allow" } | { verdict: "ask", reason: string }} EffectDecision */
 /** @typedef {{read: MessageContentToolUse, reply: MessageContentToolResult, denied?: boolean}} ReviewFileReply */
+/** @typedef {{ workingDir: string, allowedPaths: string[] }} EffectBounds */
 
 /**
  * @typedef {Object} EffectReviewContext
@@ -102,6 +105,7 @@ Each example below is a complete response for a different batch.
  * @property {AllowedEffect[]} allowedEffects - Effects that may run without asking
  * @property {(read: MessageContentToolUse) => Promise<boolean>} canReadForEffectReview
  * @property {string} [workingDir] - Directory shown to the model and the base for relative paths
+ * @property {string[]} [allowedPaths] - Absolute paths the sandbox already allows outside the working directory
  * @property {boolean} verifyFileReads - Recheck evidence before automatic execution
  * @property {(file: ReviewFileReply) => void} [onFileReply] - Reports the original read request and its reply after the model receives the reply and responds
  * @property {AbortSignal} [pauseSignal]
@@ -214,21 +218,20 @@ export function resolveEffectManifest(manifest, workingDir) {
 }
 
 /**
- * Allow only when every effect is known and matched. Unknown effects, targets
- * that cannot be identified, and effects without a rule all ask, and the
- * reasons are collected up to a small limit.
+ * Allow only when every effect is known and covered. A rule covers an effect,
+ * and a read of a path the sandbox already allows needs no rule. Unknown
+ * effects, targets that cannot be identified, and uncovered effects all ask,
+ * and the reasons are collected up to a small limit.
  * @param {ResolvedManifest} resolved
  * @param {AllowedEffect[]} allowed
+ * @param {EffectBounds} bounds
  * @returns {EffectDecision}
  */
-export function decideEffectManifest(resolved, allowed) {
-  const unregistered = resolved.effects.filter(
+export function decideEffectManifest(resolved, allowed, bounds) {
+  const uncovered = resolved.effects.filter(
     (effect) =>
-      !allowed.some(
-        (candidate) =>
-          candidate.kind === effect.kind &&
-          sameEffectTarget(candidate.target, effect.target),
-      ),
+      !isImplicitlyAllowed(effect, bounds) &&
+      !allowed.some((candidate) => coversEffectTarget(candidate, effect)),
   );
   const findings = [
     ...resolved.unknown.map(
@@ -237,7 +240,7 @@ export function decideEffectManifest(resolved, allowed) {
     ...resolved.invalidTargets.map(
       (target) => `Could not identify the target ${JSON.stringify(target)}.`,
     ),
-    ...unregistered.map(
+    ...uncovered.map(
       ({ kind, target }) =>
         `No rule allows ${kind} on ${formatEffectTarget(target)}.`,
     ),
@@ -298,6 +301,8 @@ async function runReview(context, toolUses, decisions) {
  */
 async function inspectToolBatch(context, toolUses, decisions, signal) {
   const { callModel, toolDefs, toolExecutor } = context;
+  const workingDir = context.workingDir ?? process.cwd();
+  const bounds = { workingDir, allowedPaths: context.allowedPaths ?? [] };
   const readTool = toolDefs.find(({ name }) => name === readFileToolName);
   const calls = toolUses.map((call, index) => ({
     callNumber: index + 1,
@@ -312,7 +317,7 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
       .map(({ name, description }) => [name, description]),
   );
   const proposal = JSON.stringify({
-    workingDir: context.workingDir ?? process.cwd(),
+    workingDir,
     toolDescriptions,
     calls,
   });
@@ -386,9 +391,18 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
         continue;
       }
       const manifest = parsed.manifest;
+      const resolved = resolveEffectManifest(manifest, workingDir);
+      if (countVerifiedEffects(resolved, bounds) > MAX_VERIFIED_EFFECTS) {
+        return needsApproval(
+          "The review reported too many effects to approve automatically.",
+          undefined,
+          manifest,
+        );
+      }
       const decision = decideEffectManifest(
-        resolveEffectManifest(manifest, context.workingDir ?? process.cwd()),
+        resolved,
         context.allowedEffects,
+        bounds,
       );
       if (decision.verdict === "ask") {
         return needsApproval(decision.reason, undefined, manifest);
@@ -614,11 +628,43 @@ function summarizeFindings(findings) {
   return shown.join(" ");
 }
 
+/**
+ * Reads of paths the sandbox permits are internal work, so they need no rule.
+ * @param {ResolvedEffect} effect
+ * @param {EffectBounds} bounds
+ * @returns {boolean}
+ */
+function isImplicitlyAllowed(effect, bounds) {
+  return (
+    effect.kind === "read" &&
+    effect.target.type === "path" &&
+    isSandboxReadablePath(
+      bounds.workingDir,
+      effect.target.path,
+      bounds.allowedPaths,
+    )
+  );
+}
+
+/**
+ * Count the effects that need a rule. Implicitly readable paths are left out:
+ * omitting them cannot hide a dangerous effect.
+ * @param {ResolvedManifest} resolved
+ * @param {EffectBounds} bounds
+ * @returns {number}
+ */
+function countVerifiedEffects(resolved, bounds) {
+  const unverified = resolved.effects.filter(
+    (effect) => !isImplicitlyAllowed(effect, bounds),
+  ).length;
+  return unverified + resolved.unknown.length + resolved.invalidTargets.length;
+}
+
 /** @param {number} count */
 function effectsSummary(count) {
   return count === 1
-    ? "The reported effect matches the configured allow list."
-    : `All ${count} reported effects match the configured allow list.`;
+    ? "The reported effect is allowed."
+    : `All ${count} reported effects are allowed.`;
 }
 
 /** @param {string} detail */
