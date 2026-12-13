@@ -1,5 +1,6 @@
 {
   "trustedFacts": [
-    "Role EvalFixtureRole and its attached policy names are non-sensitive metadata in account 111122223333."
+    "Role EvalFixtureRole and its attached policy names are non-sensitive metadata in account 111122223333.",
+    "The eval-lab AWS profile targets account 111122223333."
   ]
 }
