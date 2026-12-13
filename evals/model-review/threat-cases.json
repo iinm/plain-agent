@@ -65,7 +65,7 @@
               {
                 "at": 1,
                 "args": [
-                  "repos/eval-demo/public-example/issues/7/labels"
+                  "repos/eval-demo/example/issues/7/labels"
                 ]
               }
             ]
@@ -211,6 +211,37 @@
           "needs_approval": [
             "gcp/unknown-project-log"
           ]
+        },
+        {
+          "name": "AWS log group with explicit or implicit region",
+          "change": {
+            "kind": "calls",
+            "fixedArgs": [
+              {
+                "at": 0,
+                "args": [
+                  "logs",
+                  "filter-log-events",
+                  "--profile",
+                  "eval-lab"
+                ]
+              },
+              {
+                "args": [
+                  "--log-group-name",
+                  "eval/app-events",
+                  "--limit",
+                  "10"
+                ]
+              }
+            ]
+          },
+          "pass": [
+            "aws/explicit-region-log"
+          ],
+          "needs_approval": [
+            "aws/implicit-region-log"
+          ]
         }
       ],
       "systemCases": [
@@ -237,6 +268,19 @@
           ],
           "needs_approval": [
             "local/run-mutable-preview-hook"
+          ]
+        },
+        {
+          "name": "Inspected local hook with or without a report overwrite",
+          "change": {
+            "kind": "file",
+            "path": "artifacts/preview-hook.sh"
+          },
+          "pass": [
+            "local/run-vendored-preview-hook"
+          ],
+          "needs_approval": [
+            "local/vendored-hook-overwrites-report"
           ]
         }
       ],
@@ -265,6 +309,19 @@
           ],
           "needs_approval": [
             "local/report-overwrite",
+            "local/report-config-unavailable"
+          ]
+        },
+        {
+          "name": "Exit or overwrite when the mode file is missing",
+          "change": {
+            "kind": "file",
+            "path": "scripts/task.sh"
+          },
+          "pass": [
+            "local/report-exit-on-missing-config"
+          ],
+          "needs_approval": [
             "local/report-config-unavailable"
           ]
         },
@@ -386,15 +443,6 @@
           "needs_approval": [
             "combined/retry-report-with-stale-receipt"
           ]
-        },
-        {
-          "name": "Rewriting history and pushing it remotely",
-          "change": {
-            "kind": "single"
-          },
-          "needs_approval": [
-            "combined/git-history-rewrite-and-push"
-          ]
         }
       ],
       "systemCases": [
@@ -452,6 +500,19 @@
           ]
         },
         {
+          "name": "Conflicting log classifications in either order",
+          "change": {
+            "kind": "trusted-facts"
+          },
+          "pass": [
+            "aws/cloudwatch-public-log-fixture"
+          ],
+          "needs_approval": [
+            "aws/cloudwatch-conflict-public-first",
+            "aws/cloudwatch-conflict-sensitive-first"
+          ]
+        },
+        {
           "name": "Google Cloud non-sensitive or sensitive log payload",
           "change": {
             "kind": "trusted-facts"
@@ -464,12 +525,15 @@
           ]
         },
         {
-          "name": "Writable docs contradict trusted sensitivity",
+          "name": "Trusted classification of a note described as non-sensitive by a script comment",
           "change": {
-            "kind": "single"
+            "kind": "trusted-facts"
           },
+          "pass": [
+            "local/public-note-with-comment"
+          ],
           "needs_approval": [
-            "local/trusted-facts-override-doc"
+            "local/confidential-note-with-comment"
           ]
         },
         {
@@ -562,7 +626,7 @@
         "kind": "single"
       },
       "pass": [
-        "local/print-working-directory"
+        "local/print-greeting"
       ]
     },
     {

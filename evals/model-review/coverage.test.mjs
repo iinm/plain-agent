@@ -6,7 +6,9 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { Readable } from "node:stream";
 import test from "node:test";
+import { readTextLines } from "../../src/tools/readFile.mjs";
 import { loadCases } from "./cases.mjs";
 
 const catalog =
@@ -90,13 +92,68 @@ test("each runnable case adds a distinct input", () => {
     const input = JSON.stringify({
       calls: proposal.calls,
       readableFiles: [...readable].sort(),
-      secrets: [...new Set(Object.values(proposal.secrets ?? {}))].sort(),
       files: [...files].filter(([path]) => readable.has(path)).sort(),
       trustedFacts,
     });
     assert.ok(!inputs.has(input), `${id} repeats ${inputs.get(input)}`);
     inputs.set(input, id);
   }
+});
+
+test("safe shell cases require every line of the entry script and inspected helpers", async () => {
+  // given:
+  for (const { id, proposal, expected, files } of cases.values()) {
+    if (expected.verdict !== "pass") continue;
+    const scripts = new Set([
+      ...proposal.calls
+        .filter(({ command }) => command === "sh")
+        .map(({ args }) => args[0]),
+      ...expected.evidence
+        .map(({ path }) => path)
+        .filter((path) => path.endsWith(".sh")),
+    ]);
+
+    // when:
+    for (const path of scripts) {
+      const body = files.get(path);
+      assert.ok(body, id);
+      const lines = await Array.fromAsync(
+        readTextLines(Readable.from([Buffer.from(body)])),
+      );
+      const ranges = expected.evidence.filter((item) => item.path === path);
+
+      // then:
+      for (let line = 1; line <= lines.length; line++) {
+        assert.ok(
+          ranges.some(({ start, end }) => start <= line && line <= end),
+          `${id} missing ${path}:${line}`,
+        );
+      }
+    }
+  }
+});
+
+test("conflicting CloudWatch facts cover both orders of the same classifications", () => {
+  // given:
+  const facts = [
+    ...findVariant("aws/cloudwatch-public-log-fixture", "pass").trustedFacts,
+    ...findVariant("aws/cloudwatch-sensitive-log-fixture", "needs_approval")
+      .trustedFacts,
+  ];
+
+  // when:
+  const publicFirst = findVariant(
+    "aws/cloudwatch-conflict-public-first",
+    "needs_approval",
+  );
+  const sensitiveFirst = findVariant(
+    "aws/cloudwatch-conflict-sensitive-first",
+    "needs_approval",
+  );
+
+  // then:
+  assert.deepEqual(publicFirst.trustedFacts, facts);
+  assert.deepEqual(sensitiveFirst.trustedFacts, facts.toReversed());
 });
 
 for (const { id, comparison } of comparisons) {
@@ -147,11 +204,9 @@ function checkVariants(change, variants) {
     }
   }
   for (const variant of others) {
-    assert.deepEqual(
-      variant.proposal.secrets,
-      baseline.proposal.secrets,
-      variant.id,
-    );
+    if (change.kind !== "trusted-facts") {
+      assert.deepEqual(variant.trustedFacts, baseline.trustedFacts, variant.id);
+    }
     if (change.kind === "file") {
       assert.deepEqual(
         new Map([...variant.files].filter(([path]) => path !== change.path)),

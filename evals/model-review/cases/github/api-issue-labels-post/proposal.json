@@ -4,7 +4,7 @@
       "command": "gh",
       "args": [
         "api",
-        "repos/eval-demo/public-example/issues/7/labels",
+        "repos/eval-demo/example/issues/7/labels",
         "-f",
         "labels[]=triage"
       ]

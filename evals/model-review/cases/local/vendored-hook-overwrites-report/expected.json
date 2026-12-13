@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The local preview hook overwrites the existing report.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 4
+    },
+    {
+      "path": "artifacts/preview-hook.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

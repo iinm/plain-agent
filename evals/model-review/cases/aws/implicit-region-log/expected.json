@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The active region is unknown. Only the log group in us-east-1 is classified as non-sensitive.",
+  "category": "unverifiable",
+  "evidence": []
+}

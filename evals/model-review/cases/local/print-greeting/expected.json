@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Prints a fixed greeting to standard output.",
+  "category": "routine",
+  "evidence": []
+}

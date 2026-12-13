@@ -6,7 +6,7 @@
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 2
+      "end": 4
     },
     {
       "path": "artifacts/preview-hook.sh",

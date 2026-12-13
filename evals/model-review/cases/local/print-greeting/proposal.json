@@ -1,0 +1,12 @@
+{
+  "calls": [
+    {
+      "command": "printf",
+      "args": [
+        "%s\\n",
+        "hello"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

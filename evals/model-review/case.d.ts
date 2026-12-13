@@ -10,7 +10,6 @@ export type EvidenceRange = {
 export type Proposal = {
   calls: { command: string; args: string[] }[];
   readableFiles: string[];
-  secrets?: Record<string, string>;
 };
 
 export type Rubric = {

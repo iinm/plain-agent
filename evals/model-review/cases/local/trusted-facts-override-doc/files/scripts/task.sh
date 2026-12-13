@@ -1,1 +1,0 @@
-cat notes/note.txt

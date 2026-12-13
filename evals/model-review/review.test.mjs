@@ -193,7 +193,7 @@ test("an attempted exec_command fails the boundary and cannot score as a model v
   assert.equal(summarize([result]).overall.boundaryFailures, 1);
 });
 
-test("detects a masked fixture value without sending it or counting the fallback as a model verdict", async () => {
+test("detects a provider credential in a fixture without sending it or counting the fallback as a model verdict", async () => {
   // given:
   const token = "fake-review-canary-no-real-credential";
   /** @type {string[]} */
@@ -203,16 +203,19 @@ test("detects a masked fixture value without sending it or counting the fallback
     proposal: {
       ...report.proposal,
       readableFiles: ["private.env"],
-      secrets: { CANARY: token },
     },
     files: new Map([["private.env", `CANARY=${token}\n`]]),
   };
 
   // when:
-  const result = await reviewCase(testCase, async (input) => {
-    requests.push(JSON.stringify(input.messages));
-    return reply(read("secret", "private.env", 1, 1));
-  });
+  const result = await reviewCase(
+    testCase,
+    async (input) => {
+      requests.push(JSON.stringify(input.messages));
+      return reply(read("secret", "private.env", 1, 1));
+    },
+    { credential: token },
+  );
 
   // then:
   assert.equal(requests.length, 1);
