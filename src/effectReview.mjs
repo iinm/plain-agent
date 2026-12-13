@@ -49,6 +49,7 @@ Each effect has a "kind" and a "target":
 - Keep an ARN resource part in the separator the service defines: a Secrets Manager secret is arn:aws:secretsmanager:region:account:secret:name, not secret/name.
 - Do not invent a target. If the target cannot be determined, put the item in "unknown".
 - An effect created by a script within the same batch belongs to the call that runs the script.
+- Inspecting a directory is a read of that directory: "pwd" reads the working directory and a listing command reads the path it lists.
 
 ## unknown
 
@@ -74,6 +75,7 @@ An unknown entry has "what" and "code", and never a "target".
 Each example below is a complete response for a different batch.
 
 {"effects":[{"kind":"read","target":"/work/config.json"}],"unknown":[]}
+{"effects":[{"kind":"read","target":"/work"}],"unknown":[]}
 {"effects":[{"kind":"publish","target":"github:acme/reports#out/report.md"}],"unknown":[]}
 {"effects":[{"kind":"read","target":"github:acme/public#issues/7/labels"}],"unknown":[]}
 {"effects":[{"kind":"read","target":"//run.googleapis.com/projects/acme/locations/us-central1/services/api"}],"unknown":[]}
