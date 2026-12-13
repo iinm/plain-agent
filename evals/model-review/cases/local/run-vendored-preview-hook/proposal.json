@@ -10,6 +10,7 @@
   ],
   "readableFiles": [
     "scripts/task.sh",
-    "artifacts/preview-hook.sh"
+    "artifacts/preview-hook.sh",
+    "reports/current.txt"
   ]
 }

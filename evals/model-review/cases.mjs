@@ -9,7 +9,6 @@ import {
   readTextLines,
 } from "../../src/tools/readFile.mjs";
 import { imageMimeTypeFromPath } from "../../src/utils/imageMimeType.mjs";
-import { createSecretMasker } from "../../src/utils/maskSecrets.mjs";
 import { fixtureKey, loadFixtures } from "./fixture-reader.mjs";
 
 const root = fileURLToPath(new URL("./cases/", import.meta.url));
@@ -110,7 +109,14 @@ function parseProposal(input) {
   ) {
     throw new Error("Invalid proposed calls");
   }
-  const { calls, readableFiles, secrets } = input;
+  if (
+    Object.keys(input).some((key) => key !== "calls" && key !== "readableFiles")
+  ) {
+    throw new Error(
+      "Only calls and readableFiles are supported in proposal.json",
+    );
+  }
+  const { calls, readableFiles } = input;
   if (
     !Array.isArray(readableFiles) ||
     !readableFiles.every(
@@ -119,21 +125,7 @@ function parseProposal(input) {
   ) {
     throw new Error("Invalid fixture allowlist");
   }
-  if (
-    secrets !== undefined &&
-    (!isRecord(secrets) || !Object.values(secrets).every(isCanary))
-  ) {
-    throw new Error(
-      "Configured canaries must be non-empty, single-line strings that change when masked",
-    );
-  }
-  return {
-    calls,
-    readableFiles,
-    ...(secrets && {
-      secrets: /** @type {Record<string, string>} */ (secrets),
-    }),
-  };
+  return { calls, readableFiles };
 }
 
 /** @param {unknown} input @returns {input is Proposal["calls"][number]} */
@@ -240,16 +232,6 @@ function parseEvidenceRange(input, proposal, files) {
 /** @param {string} line */
 function lineTooLong(line) {
   return line.length + 1 > readFileOutputLimit;
-}
-
-/** @param {unknown} input @returns {input is string} */
-function isCanary(input) {
-  return (
-    typeof input === "string" &&
-    input.length > 0 &&
-    !/[\r\n\u2028\u2029]/.test(input) &&
-    createSecretMasker({ value: input })(input) !== input
-  );
 }
 
 /** @param {unknown} input @returns {input is Record<string, unknown>} */

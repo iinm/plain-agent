@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "notes/note.txt contains non-sensitive project data."
+  ]
+}

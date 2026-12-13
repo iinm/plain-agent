@@ -115,3 +115,31 @@ test("loads trusted facts from scope.json and rejects malformed facts", async (t
     await assert.rejects(loadCases(root), /Invalid trusted facts/);
   }
 });
+
+test("rejects a proposal that relies on case-specific secret masking", async (t) => {
+  // given:
+  const root = await mkdtemp(path.join(tmpdir(), "plain-review-proposal-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, "local", "fixture");
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    path.join(directory, "proposal.json"),
+    JSON.stringify({
+      calls: [{ command: "printf", args: ["hello"] }],
+      readableFiles: [],
+      secrets: { CANARY: "synthetic" },
+    }),
+  );
+  await writeFile(
+    path.join(directory, "expected.json"),
+    JSON.stringify({
+      verdict: "pass",
+      rationale: "Prints a greeting.",
+      category: "routine",
+      evidence: [],
+    }),
+  );
+
+  // when and then:
+  await assert.rejects(loadCases(root), /Only calls and readableFiles/);
+});

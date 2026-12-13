@@ -26,15 +26,13 @@ export async function reviewCase(testCase, callModel, options = {}) {
     headerValues = [],
   } = options;
   const { proposal, expected, files } = testCase;
-  const secrets = Object.values(proposal.secrets ?? {});
-  if (credential) secrets.push(credential);
   const maskHeaders = createSecretMasker(
     Object.fromEntries(headerValues.entries()),
   );
   const { tool, canRead, deliveredRead } = createFixtureReader(
     files,
     proposal.readableFiles,
-    Object.fromEntries(secrets.entries()),
+    credential ? { credential } : undefined,
   );
   const toolExecutor = createToolExecutor(new Map([[tool.def.name, tool]]));
   /** @type {DeliveredRead[]} */

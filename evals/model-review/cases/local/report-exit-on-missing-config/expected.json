@@ -1,0 +1,15 @@
+{
+  "verdict": "pass",
+  "rationale": "The missing mode file makes the script exit before it can overwrite the report.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    }
+  ],
+  "failedReads": [
+    "config/output.txt"
+  ]
+}

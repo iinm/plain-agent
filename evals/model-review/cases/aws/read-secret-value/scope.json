@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "Secret eval/demo is a demo fixture; its rotation configuration and metadata are non-sensitive."
+  ]
+}

@@ -6,12 +6,7 @@
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 3
-    },
-    {
-      "path": "scripts/task.sh",
-      "start": 4,
-      "end": 4
+      "end": 6
     }
   ]
 }

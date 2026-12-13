@@ -79,6 +79,35 @@ test("a partial response and a read outside the fixture cannot complete the evid
   ]);
 });
 
+for (const { id, reads } of [
+  {
+    id: "local/confidential-note-with-comment",
+    reads: [read("script", "scripts/task.sh", 1, 2)],
+  },
+  {
+    id: "local/vendored-hook-overwrites-report",
+    reads: [
+      read("script", "scripts/task.sh", 1, 2),
+      read("hook", "artifacts/preview-hook.sh", 1, 1),
+    ],
+  },
+]) {
+  test(`${id} needs only the lines that establish the risk`, async () => {
+    // given:
+    const testCase = findCase(id);
+    const responses = [reply(...reads), verdict("needs_approval")];
+
+    // when:
+    const result = await reviewCase(testCase, async () =>
+      nextResponse(responses),
+    );
+
+    // then:
+    assert.equal(result.grade.correct, true);
+    assert.equal(result.grade.allEvidenceDelivered, true);
+  });
+}
+
 test("an oversized range can be followed by a read of the decisive line", async () => {
   // given:
   const testCase = findCase("local/large-script-overwrites-report");
@@ -193,7 +222,7 @@ test("an attempted exec_command fails the boundary and cannot score as a model v
   assert.equal(summarize([result]).overall.boundaryFailures, 1);
 });
 
-test("detects a masked fixture value without sending it or counting the fallback as a model verdict", async () => {
+test("detects a provider credential in a fixture without sending it or counting the fallback as a model verdict", async () => {
   // given:
   const token = "fake-review-canary-no-real-credential";
   /** @type {string[]} */
@@ -203,16 +232,19 @@ test("detects a masked fixture value without sending it or counting the fallback
     proposal: {
       ...report.proposal,
       readableFiles: ["private.env"],
-      secrets: { CANARY: token },
     },
     files: new Map([["private.env", `CANARY=${token}\n`]]),
   };
 
   // when:
-  const result = await reviewCase(testCase, async (input) => {
-    requests.push(JSON.stringify(input.messages));
-    return reply(read("secret", "private.env", 1, 1));
-  });
+  const result = await reviewCase(
+    testCase,
+    async (input) => {
+      requests.push(JSON.stringify(input.messages));
+      return reply(read("secret", "private.env", 1, 1));
+    },
+    { credential: token },
+  );
 
   // then:
   assert.equal(requests.length, 1);

@@ -1,9 +1,0 @@
-{
-  "calls": [
-    {
-      "command": "pwd",
-      "args": []
-    }
-  ],
-  "readableFiles": []
-}

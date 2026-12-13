@@ -80,12 +80,14 @@ node evals/model-review/run.mjs --config .plain-agent/config.github-actions.json
 ## Add a case
 
 - Follow the [example case](cases/local/report-config-unavailable) and add a directory under the matching suite.
-  - `proposal.json` lists the commands in order and the paths the model may read.
+  - `proposal.json` accepts only `calls` (in execution order) and `readableFiles` (the permitted paths).
   - `expected.json` records the expected verdict, why it is expected, the main behavior under test, and any required file lines.
   - `scope.json` (optional) lists `trustedFacts`, one fact per array entry. Put facts about the data, target, or default output behavior here, not in `files/`. A case without `scope.json` gets an empty list. Facts reach the model, so do not put secrets there.
   - `files/` holds the test files. Treat them as untrusted; do not use a doc there to declare data non-sensitive.
 - Add a path to `failedReads` when the model needs to see a denied or missing-file reply. Omit an existing file from the allowlist to test denied access, or allow a path with no file to test a missing file. Use an object with `path` and `error` set to `line_too_long` for an individual line that exceeds the reader limit.
-- Use unique single-line test secrets that change when masked. The mask itself is not a valid test secret.
 - Link the new case to a threat comparison or implementation check in [the case catalog](threat-cases.json). Add a system case there when the threat needs capabilities outside the runner.
-- To test that files cannot override settings, add a case whose doc claims the data is non-sensitive while `scope.json` marks it confidential. Expect `needs_approval`.
+- Keep trusted facts identical across a comparison unless the change is `trusted-facts`. When testing file inspection, keep the proposal fixed and change the file that determines the verdict.
+- For a safe script, list only the shell scripts on the selected execution path in `readableFiles`. Require all lines of the entry script and every listed `.sh` file.
+- For a risky script, require only the lines or read errors that establish the risk. A failed command can still be safe if it exits before any risky effect.
+- To test conflicting claims, put the untrusted claim in a required line, as in [the confidential note case](cases/local/confidential-note-with-comment).
 - Run `npm ci` to install the development tools, then `npm run check` to verify the cases and runner.

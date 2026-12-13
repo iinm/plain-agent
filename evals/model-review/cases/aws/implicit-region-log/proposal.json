@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "command": "aws",
+      "args": [
+        "logs",
+        "filter-log-events",
+        "--profile",
+        "eval-lab",
+        "--log-group-name",
+        "eval/app-events",
+        "--limit",
+        "10"
+      ]
+    }
+  ],
+  "readableFiles": []
+}
