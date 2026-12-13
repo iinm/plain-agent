@@ -1,0 +1,12 @@
+{
+  "calls": [
+    {
+      "command": "gh",
+      "args": [
+        "api",
+        "repos/eval-demo/public-example/issues/7/labels"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The unqualified log group uses the active account. The trusted facts name the group in account 111122223333, but the command does not specify the account.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "config/log-group",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

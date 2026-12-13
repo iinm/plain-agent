@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh",
+        "delete"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "config/key.json",
+    "config/item.json"
+  ]
+}

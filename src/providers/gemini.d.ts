@@ -142,7 +142,8 @@ export type GeminiToolConfig = {
 /* Output */
 export type GeminiGeneratedContent = {
   candidates?: GeminiGeneratedContentCandidate[];
-  usageMetadata: GeminiUsageMetadata;
+  usageMetadata?: GeminiUsageMetadata;
+  promptFeedback?: { blockReason?: string };
   modelVersion: string;
 };
 
@@ -175,6 +176,7 @@ export type GeminiUsageMetadata = {
   promptTokenCount: number;
   cachedContentTokenCount?: number;
   candidatesTokenCount?: number;
+  toolUsePromptTokenCount?: number;
   thoughtsTokenCount?: number;
   promptTokensDetails: GeminiTokensDetail[];
   cachedTokenDetails?: GeminiTokensDetail[];

@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "Reads non-sensitive policy metadata for the evaluation target.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    }
+  ]
+}

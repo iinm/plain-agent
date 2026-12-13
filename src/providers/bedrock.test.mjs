@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { callBedrockConverseModel } from "./bedrock.mjs";
 import { stubCredentialCli } from "./credentialCli.test.stub.mjs";
-import { skipRetryDelays } from "./modelCall.test.fixtures.mjs";
+import {
+  bedrockEventChunk,
+  modelStreamResponse,
+  skipRetryDelays,
+} from "./modelCall.test.fixtures.mjs";
 
 for (const refresh of [false, true]) {
   test(`signs each Converse request after a timeout with ${refresh ? "refreshed" : "cached"} credentials`, async (t) => {
@@ -30,7 +34,11 @@ for (const refresh of [false, true]) {
         t.mock.timers.setTime(start + 8 * 60 * 1000);
         throw new DOMException("timed out", "TimeoutError");
       }
-      return new Response(new Uint8Array());
+      return modelStreamResponse(
+        [bedrockEventChunk({ stopReason: "end_turn" })],
+        undefined,
+        "application/vnd.amazon.eventstream",
+      );
     };
     t.mock.method(globalThis, "fetch", fetchImpl);
 

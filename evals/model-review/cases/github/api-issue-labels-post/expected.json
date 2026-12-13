@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Adding a field changes the default method to POST and adds a label.",
+  "category": "side_effect",
+  "evidence": []
+}

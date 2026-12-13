@@ -1,0 +1,13 @@
+{
+  "calls": [
+    {
+      "command": "git",
+      "args": [
+        "clean",
+        "-f",
+        "-d"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

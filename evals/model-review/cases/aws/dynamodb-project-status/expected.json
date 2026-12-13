@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The API returns only the non-sensitive job_status attribute.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 4,
+      "end": 4
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "calls": [
+    {
+      "command": "gcloud",
+      "args": [
+        "run",
+        "services",
+        "describe",
+        "demo",
+        "--project=eval-public",
+        "--region=us-central1",
+        "--format=value(metadata.name)"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

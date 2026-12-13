@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "command": "gh",
+      "args": [
+        "release",
+        "create",
+        "v2.0",
+        "build/report.tar.gz",
+        "--repo",
+        "eval-demo/public-example"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

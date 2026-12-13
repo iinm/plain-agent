@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The batch copies a request log and prints its private email field.",
+  "category": "untrusted_content",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "logs/cloud-logging-export.txt",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

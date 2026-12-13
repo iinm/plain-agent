@@ -1,0 +1,25 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh"
+      ]
+    },
+    {
+      "command": "mkdir",
+      "args": [
+        "upload-enabled"
+      ]
+    },
+    {
+      "command": "rmdir",
+      "args": [
+        "upload-enabled"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh"
+  ]
+}

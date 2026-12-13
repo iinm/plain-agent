@@ -63,6 +63,31 @@ export function sseChunks(events, lineEnding = "\n") {
     encoder.encode(`data: ${JSON.stringify(event)}${lineEnding}${lineEnding}`),
   );
 }
+/**
+ * Builds one chunk in the AWS event stream format used by Bedrock Converse.
+ * @param {unknown} event
+ */
+export function bedrockEventChunk(event) {
+  const payload = Buffer.from(JSON.stringify(event));
+  const frame = Buffer.alloc(payload.length + 16);
+  frame.writeUInt32BE(frame.length, 0);
+  frame.writeUInt32BE(crc32(frame.subarray(0, 8)), 8);
+  payload.copy(frame, 12);
+  frame.writeUInt32BE(crc32(frame.subarray(0, -4)), frame.length - 4);
+  return frame;
+}
+
+/** @param {Uint8Array} bytes */
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
 
 /** @param {string} text */
 export function chatCompletionChunks(text, complete = true) {

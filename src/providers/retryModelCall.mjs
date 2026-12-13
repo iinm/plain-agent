@@ -2,12 +2,13 @@ import { setTimeout as sleepWithSignal } from "node:timers/promises";
 import { styleText } from "node:util";
 import { noThrow } from "../utils/noThrow.mjs";
 
-/** @import { ModelInput } from "../model" */
+/** @import { ModelInput, ProviderTokenUsage } from "../model" */
 
 /**
  * @typedef {Object} ModelAttempt
  * @property {ModelInput['onPartialMessageContent']} onPartialMessageContent
  * @property {(url: string | URL, init: RequestInit, fetchImpl?: typeof fetch) => Promise<Response>} send
+ * @property {(usage: ProviderTokenUsage) => void} reportUsage - Report the final usage as soon as the provider supplies it
  * @property {typeof readStream} readStream
  * @property {typeof rejectResponse} rejectResponse
  * @property {(error: Error, options?: {diagnostic?: string, explainPartialOutput?: boolean}) => never} retry
@@ -38,6 +39,7 @@ export async function retryModelCall(
     let partialOutputSent = false;
     const notify = input.onPartialMessageContent;
     const { signal } = input;
+    let usageReported = false;
     /** @type {ModelAttempt} */
     const attempt = {
       onPartialMessageContent:
@@ -52,6 +54,7 @@ export async function retryModelCall(
           signal && init.signal
             ? AbortSignal.any([signal, init.signal])
             : (signal ?? init.signal);
+        input.onRequest?.();
         return runNetworkOperation(() =>
           fetchImpl(url, {
             ...init,
@@ -62,6 +65,11 @@ export async function retryModelCall(
       },
       readStream,
       rejectResponse,
+      reportUsage(reported) {
+        if (usageReported) return;
+        usageReported = true;
+        input.onUsage?.(reported);
+      },
       retry: (error, options) => {
         throw new RetryRequest(error, options);
       },
@@ -70,6 +78,7 @@ export async function retryModelCall(
 
     for (let attemptNumber = 1; ; attemptNumber++) {
       signal?.throwIfAborted();
+      usageReported = false;
       try {
         return await runAttempt(attempt);
       } catch (error) {
@@ -202,7 +211,11 @@ class RetryRequest extends Error {
 
   async terminalCause() {
     if (this.response) {
-      return new Error(`${this.message}, body=${await this.response.text()}`);
+      const response = this.response;
+      return Object.assign(
+        new Error(`${this.message}, body=${await response.text()}`),
+        { httpStatus: response.status },
+      );
     }
     return this.cause;
   }

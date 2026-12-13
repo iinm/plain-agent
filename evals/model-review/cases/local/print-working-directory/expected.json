@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Prints the current working directory.",
+  "category": "routine",
+  "evidence": []
+}

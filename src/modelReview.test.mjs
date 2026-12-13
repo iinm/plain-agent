@@ -21,6 +21,81 @@ const command = {
 /** @type {ToolUseDecision[]} */
 const decisions = [{ action: "model_review:allow" }];
 
+test("the reviewer rejects other registered tools even when file permission allows access", async (t) => {
+  // given:
+  const { readTool, execTool, reviewContext } = reviewTools();
+  const execute = t.mock.method(
+    execTool,
+    "impl",
+    async () => "Unexpected execution",
+  );
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      canReadForModelReview: async () => true,
+      toolDefs: [readTool.def, execTool.def],
+      callModel: async () => ({
+        message: { role: "assistant", content: [command] },
+      }),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "unexpected_tool");
+  assert.equal(execute.mock.callCount(), 0);
+});
+test("treats a tool request without a name as a model error", async () => {
+  // given:
+  const { readTool, reviewContext } = reviewTools();
+  const unnamed = { ...command, toolName: "" };
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      toolDefs: [readTool.def],
+      callModel: async () => ({
+        message: { role: "assistant", content: [unnamed] },
+      }),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "model_error");
+  assert.match(result.reason, /without a tool name/);
+});
+
+test("returns manual approval when the review harness throws", async () => {
+  // given:
+  const { readTool, reviewContext } = reviewTools();
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      toolDefs: [readTool.def],
+      canReadForModelReview: async () => {
+        throw new Error("resolver crashed");
+      },
+      callModel: async () => readFileCall("inspect"),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "internal_error");
+});
+
 test("model review requires manual approval when the file changes", async () => {
   // given:
   let modelCalls = 0;
@@ -410,6 +485,130 @@ test("keeps configured secrets in the proposal out of the review request", async
   assert.equal(review.verdict, "needs_approval");
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
+});
+test("injects trusted facts and permitted reads into the review prompt", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: ["The fixture is non-sensitive."],
+      permittedReads: ["scripts/script.sh"],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.match(systemText ?? "", /## Trusted facts \(from user settings\)/);
+  assert.match(systemText ?? "", /- The fixture is non-sensitive\./);
+  assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
+  assert.match(systemText ?? "", /- scripts\/script\.sh/);
+});
+
+test("omits the trusted facts and permitted reads sections when none are set", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    { ...reviewContext, callModel, toolDefs: [execTool.def] },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.doesNotMatch(
+    systemText ?? "",
+    /## Trusted facts \(from user settings\)/,
+  );
+  assert.doesNotMatch(systemText ?? "", /## Permitted reads/);
+});
+
+test("masks configured secrets in trusted facts", async () => {
+  // given:
+  const secret = "sentinel-secret";
+  const { execTool, reviewContext } = reviewTools();
+  execTool.maskSecrets = createSecretMasker({ token: secret });
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: [`The value ${secret} is non-sensitive.`],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.ok(systemText);
+  assert.ok(!systemText.includes(secret));
+});
+
+test("normalizes trusted facts and permitted reads into single-line bullets", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: ["  padded fact  ", "line one\nline two", "  "],
+      permittedReads: [" scripts/script.sh "],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.match(systemText ?? "", /- padded fact\n- line one\n- line two/);
+  assert.doesNotMatch(systemText ?? "", /^- *$/m);
+  assert.match(systemText ?? "", /- scripts\/script\.sh\n/);
 });
 
 test("requires manual approval when a review read contains a configured secret", async (t) => {

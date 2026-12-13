@@ -37,8 +37,14 @@ export async function callOpenAIResponsesModel(
   /** @type {Awaited<ReturnType<typeof prepareOpenAICodexRequest>> | undefined} */
   let replacementCodexRequest;
   const runAttempt = async (/** @type {ModelAttempt} */ attempt) => {
-    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
-      attempt;
+    const {
+      send,
+      readStream,
+      rejectResponse,
+      onPartialMessageContent,
+      retry,
+      reportUsage,
+    } = attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -203,14 +209,23 @@ export async function callOpenAIResponsesModel(
 
     const reader = response.body.getReader();
 
-    /** @type {OpenAIStreamEvent[]} */
-    const streamEvents = [];
+    /** @type {OpenAIStreamEvent | undefined} */
+    let lastEvent;
     const streamData =
       platformConfig.name === "openai-codex"
         ? readOpenAICodexStreamData(reader)
         : readOpenAIStreamData(reader);
     for await (const streamEvent of readStream(streamData)) {
-      streamEvents.push(streamEvent);
+      lastEvent = streamEvent;
+      if (
+        streamEvent.type === "response.completed" ||
+        streamEvent.type === "response.incomplete" ||
+        streamEvent.type === "response.failed"
+      ) {
+        if (streamEvent.response.usage) reportUsage(streamEvent.response.usage);
+        void reader.cancel().catch(() => {});
+        break;
+      }
       const partialContent =
         convertOpenAIStreamDataToAgentPartialContent(streamEvent);
       if (onPartialMessageContent && partialContent) {
@@ -218,21 +233,36 @@ export async function callOpenAIResponsesModel(
       }
     }
 
-    const lastEvent = streamEvents.at(-1);
     if (lastEvent?.type === "response.failed") {
-      throw new Error("OpenAI response failed");
+      throw new Error(
+        `OpenAI response failed${responseFailureCode(lastEvent.response.error)}`,
+      );
+    }
+    if (lastEvent?.type === "response.incomplete") {
+      const reason = lastEvent.response.incomplete_details?.reason;
+      if (reason === "content_filter") {
+        throw new Error("OpenAI response was filtered.");
+      }
+      /** @type {ModelOutput["incomplete"]} */
+      const incomplete =
+        reason === "max_output_tokens" ? "truncated" : "unknown";
+      return {
+        message: convertOpenAIAssistantMessageToGenericFormat(
+          lastEvent.response.output ?? [],
+          { tolerateInvalidToolInput: true },
+        ),
+        providerTokenUsage: lastEvent.response.usage ?? undefined,
+        incomplete,
+      };
     }
     if (lastEvent?.type !== "response.completed") {
-      const lastEventSuffix =
+      const suffix =
         platformConfig.name === "openai-codex"
           ? ""
           : `: lastEvent=${lastEvent?.type ?? "none"}`;
-      return retry(
-        new Error(`OpenAI stream did not complete${lastEventSuffix}`),
-        {
-          explainPartialOutput: true,
-        },
-      );
+      return retry(new Error(`OpenAI stream did not complete${suffix}`), {
+        explainPartialOutput: true,
+      });
     }
 
     try {
@@ -445,7 +475,10 @@ function convertGenericeToolDefinitionToOpenAIFormat(genericToolDefs) {
  * @param {OpenAIOutputItem[]} openAIOutputItems
  * @returns {AssistantMessage}
  */
-function convertOpenAIAssistantMessageToGenericFormat(openAIOutputItems) {
+function convertOpenAIAssistantMessageToGenericFormat(
+  openAIOutputItems,
+  { tolerateInvalidToolInput = false } = {},
+) {
   /** @type {AssistantMessage["content"]} */
   const content = [];
   for (const item of openAIOutputItems) {
@@ -480,11 +513,19 @@ function convertOpenAIAssistantMessageToGenericFormat(openAIOutputItems) {
     }
 
     if (item.type === "function_call") {
+      /** @type {Record<string, unknown>} */
+      let input;
+      try {
+        input = JSON.parse(item.arguments);
+      } catch (error) {
+        if (!tolerateInvalidToolInput) throw error;
+        input = { err: String(error), raw: item.arguments };
+      }
       content.push({
         type: "tool_use",
         toolUseId: item.call_id,
         toolName: item.name,
-        input: JSON.parse(item.arguments),
+        input,
         provider: {
           fields: {
             id: item.id,
@@ -676,4 +717,17 @@ async function* readOpenAICodexStreamData(reader) {
     }
     throw error;
   }
+}
+
+/**
+ * Return a provider failure code for the error message. Messages and other
+ * payload fields can carry credentials, so only a short code is surfaced.
+ * @param {unknown} error
+ */
+function responseFailureCode(error) {
+  if (!error || typeof error !== "object") return "";
+  const { code } = /** @type {Record<string, unknown>} */ (error);
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+    ? `: ${code}`
+    : "";
 }

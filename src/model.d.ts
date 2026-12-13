@@ -7,6 +7,10 @@ export type ModelInput = {
   tools?: ToolDefinition[];
   onPartialMessageContent?: (partialContent: PartialMessageContent) => void;
   signal?: AbortSignal;
+  /** Called before each generation request, including provider retries. */
+  onRequest?: () => void;
+  /** Reports usage once per generation reply, including replies the caller retries. */
+  onUsage?: (usage: ProviderTokenUsage) => void;
 
   // Extra `messages` indices to mark as cache breakpoints, on top of the
   // automatic ones. Only the Anthropic provider uses this; others ignore it.
@@ -16,6 +20,8 @@ export type ModelInput = {
 export type ModelOutput = {
   message: Message;
   providerTokenUsage?: ProviderTokenUsage;
+  /** Set when the provider stopped before the response was complete. */
+  incomplete?: "truncated" | "unknown";
 };
 
 export type ProviderTokenUsage = Record<

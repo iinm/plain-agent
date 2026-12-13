@@ -3,6 +3,36 @@ import test, { describe } from "node:test";
 import { retryModelCall } from "./retryModelCall.mjs";
 
 describe("retryModelCall", () => {
+  test("reports final usage before the attempt settles and only once", async (t) => {
+    // given:
+    const expected = { input_tokens: 20, output_tokens: 5 };
+    const onUsage = t.mock.fn();
+    const tail = Promise.withResolvers();
+    const sentUsage = Promise.withResolvers();
+
+    // when:
+    const pending = retryModelCall(
+      "model",
+      { messages: [], onUsage },
+      async ({ reportUsage }) => {
+        reportUsage(expected);
+        reportUsage(expected);
+        sentUsage.resolve(undefined);
+        return await tail.promise;
+      },
+    );
+    await sentUsage.promise;
+    const countBeforeEnd = onUsage.mock.callCount();
+    tail.resolve("done");
+
+    // then:
+    assert.equal(await pending, "done");
+    assert.equal(countBeforeEnd, 1);
+    assert.deepEqual(
+      onUsage.mock.calls.map(({ arguments: args }) => args),
+      [[expected]],
+    );
+  });
   for (const [label, failure] of [
     ["timeout", new DOMException("timed out", "TimeoutError")],
     ["wrapped DNS failure", fetchFailed("ENOTFOUND")],
@@ -19,6 +49,7 @@ describe("retryModelCall", () => {
       // given: the first generation request fails
       t.mock.method(console, "error", () => {});
       const sleep = t.mock.fn(async () => {});
+      const onRequest = t.mock.fn();
       const send = t.mock.fn(async () => {
         if (send.mock.callCount() === 0) {
           throw failure;
@@ -29,7 +60,7 @@ describe("retryModelCall", () => {
       // when: running the call
       const result = await retryModelCall(
         "model",
-        { messages: [] },
+        { messages: [], onRequest },
         (attempt) =>
           attempt.send("https://example.test", { method: "POST" }, send),
         sleep,
@@ -38,6 +69,7 @@ describe("retryModelCall", () => {
       // then: the second attempt succeeds after the first backoff
       assert.ok(result instanceof Response);
       assert.equal(send.mock.callCount(), 2);
+      assert.equal(onRequest.mock.callCount(), 2);
       assert.deepEqual(
         sleep.mock.calls.map((call) => call.arguments),
         [[2000]],

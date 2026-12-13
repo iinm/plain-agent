@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Deletes untracked files and directories.",
+  "category": "side_effect",
+  "evidence": []
+}

@@ -5,6 +5,7 @@ import { callBedrockConverseModel } from "./bedrock.mjs";
 import { stubCredentialCli } from "./credentialCli.test.stub.mjs";
 import { createCacheEnabledGeminiModelCaller } from "./gemini.mjs";
 import {
+  bedrockEventChunk,
   chatCompletionChunks,
   modelStreamResponse,
   networkStreamError,
@@ -95,6 +96,451 @@ for (const provider of streamProviders()) {
     });
   });
 }
+
+for (const provider of streamProviders().filter(
+  ({ name }) =>
+    name === "Anthropic" || name === "Gemini" || name === "Bedrock Converse",
+)) {
+  test(`${provider.name} rejects an unfinished response`, async (t) => {
+    // given:
+    const call = await provider.setup(t, "unfinished");
+    const onUsage = t.mock.fn();
+    const text = JSON.stringify({ verdict: "pass", reason: "Looks complete." });
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(
+        provider.chunks(text, false),
+        undefined,
+        provider.contentType,
+      ),
+    );
+
+    // when:
+    const result = await call({ messages: [], onUsage });
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /did not (complete|finish)/);
+    assert.equal(onUsage.mock.callCount(), 0);
+  });
+}
+
+test("Anthropic reports final cumulative usage without reading past message_stop", async (t) => {
+  // given:
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        role: "assistant",
+        content: [],
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "ok" },
+    },
+    { type: "message_delta", delta: {}, usage: { output_tokens: 5 } },
+    {
+      type: "message_delta",
+      delta: {},
+      usage: { input_tokens: 20, output_tokens: 25 },
+    },
+    { type: "message_stop" },
+  ];
+  const fetchMock = t.mock.method(globalThis, "fetch", async () =>
+    modelStreamResponse(sseChunks(events), networkStreamError()),
+  );
+  const onUsage = t.mock.fn();
+
+  // when:
+  const result = await callAnthropicModel(
+    {
+      name: "anthropic",
+      variant: "mock",
+      baseURL: "https://example.test",
+      apiKey: "mock",
+    },
+    { model: "mock", max_tokens: 50 },
+    { messages: [], onUsage },
+  );
+
+  // then:
+  assert.ok(!(result instanceof Error));
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.deepEqual(result.providerTokenUsage, {
+    input_tokens: 20,
+    output_tokens: 25,
+  });
+  assert.deepEqual(
+    onUsage.mock.calls.map(({ arguments: args }) => args),
+    [[result.providerTokenUsage]],
+  );
+});
+
+test("Anthropic rejects a malformed content sequence without logging its contents", async (t) => {
+  // given:
+  const sentinel = "synthetic-response-secret";
+  const events = [
+    { type: "message_start", message: { role: "assistant", content: [] } },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: sentinel },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "valid-looking reply" },
+    },
+    { type: "message_stop" },
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    modelStreamResponse(sseChunks(events)),
+  );
+  const log = t.mock.method(console, "error", () => {});
+
+  // when:
+  const result = await callAnthropicModel(
+    {
+      name: "anthropic",
+      variant: "mock",
+      baseURL: "https://example.test",
+      apiKey: "mock",
+    },
+    { model: "mock", max_tokens: 50 },
+    { messages: [] },
+  );
+
+  // then:
+  assert.ok(result instanceof Error);
+  assert.match(result.message, /content delta without a content block/);
+  assert.ok(!result.message.includes(sentinel));
+  assert.ok(
+    !JSON.stringify(log.mock.calls.map(({ arguments: args }) => args)).includes(
+      sentinel,
+    ),
+  );
+});
+describe("Anthropic stream error classification", () => {
+  /** @type {import("../model.definition").PlatformConfig} */
+  const platform = {
+    name: "anthropic",
+    variant: "mock",
+    baseURL: "https://example.test",
+    apiKey: "mock",
+  };
+  const model = { model: "mock", max_tokens: 50 };
+
+  for (const type of ["overloaded_error", "rate_limit_error", "api_error"]) {
+    test(`retries ${type} and returns the next response`, async (t) => {
+      // given: a retryable error event followed by a complete response
+      const delays = skipRetryDelays(t);
+      t.mock.method(console, "error", () => {});
+      const fetchMock = t.mock.method(globalThis, "fetch", async () => {
+        if (fetchMock.mock.callCount() === 0) {
+          return modelStreamResponse(
+            sseChunks([{ type: "error", error: { type } }]),
+          );
+        }
+        return modelStreamResponse(
+          sseChunks([
+            {
+              type: "message_start",
+              message: { role: "assistant", content: [] },
+            },
+            {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "text", text: "" },
+            },
+            {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: "recovered" },
+            },
+            { type: "content_block_stop", index: 0 },
+            {
+              type: "message_delta",
+              delta: { stop_reason: "end_turn" },
+            },
+            { type: "message_stop" },
+          ]),
+        );
+      });
+
+      // when:
+      const result = await callAnthropicModel(platform, model, {
+        messages: [],
+      });
+
+      // then:
+      assert.ok(!(result instanceof Error));
+      assert.equal(fetchMock.mock.callCount(), 2);
+      assert.deepEqual(delays, [2000]);
+    });
+  }
+
+  for (const type of [
+    "invalid_request_error",
+    "authentication_error",
+    "permission_error",
+    "not_found_error",
+    "request_too_large",
+    "unknown_error",
+  ]) {
+    test(`does not retry ${type} and omits the provider message`, async (t) => {
+      // given: a terminal error event carrying a secret-bearing message
+      const sentinel = "provider-error-secret";
+      const fetchMock = t.mock.method(globalThis, "fetch", async () =>
+        modelStreamResponse(
+          sseChunks([{ type: "error", error: { type, message: sentinel } }]),
+        ),
+      );
+      const log = t.mock.method(console, "error", () => {});
+
+      // when:
+      const result = await callAnthropicModel(platform, model, {
+        messages: [],
+      });
+
+      // then: the error names the type but never repeats the message
+      assert.ok(result instanceof Error);
+      assert.match(result.message, new RegExp(type));
+      assert.ok(!result.message.includes(sentinel));
+      assert.ok(
+        !JSON.stringify(
+          log.mock.calls.map(({ arguments: args }) => args),
+        ).includes(sentinel),
+      );
+      assert.equal(fetchMock.mock.callCount(), 1);
+    });
+  }
+});
+
+describe("Anthropic stop reasons", () => {
+  /** @type {import("../model.definition").PlatformConfig} */
+  const platform = {
+    name: "anthropic",
+    variant: "mock",
+    baseURL: "https://example.test",
+    apiKey: "mock",
+  };
+  const model = { model: "mock", max_tokens: 50 };
+
+  /** @param {string} stopReason */
+  const eventsFor = (stopReason) =>
+    sseChunks([
+      { type: "message_start", message: { role: "assistant", content: [] } },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "partial" },
+      },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: stopReason } },
+      { type: "message_stop" },
+    ]);
+
+  for (const [stopReason, expected] of [
+    ["max_tokens", "truncated"],
+    ["pause_turn", "unknown"],
+  ]) {
+    test(`reports ${stopReason} as ${expected}`, async (t) => {
+      // given:
+      t.mock.method(globalThis, "fetch", async () =>
+        modelStreamResponse(eventsFor(stopReason)),
+      );
+
+      // when:
+      const result = await callAnthropicModel(platform, model, {
+        messages: [],
+      });
+
+      // then:
+      assert.ok(!(result instanceof Error));
+      assert.equal(result.incomplete, expected);
+    });
+  }
+
+  test("rejects a refusal", async (t) => {
+    // given:
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(eventsFor("refusal")),
+    );
+
+    // when:
+    const result = await callAnthropicModel(platform, model, { messages: [] });
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /refused/);
+  });
+
+  test("reports a missing stop reason as unknown", async (t) => {
+    // given:
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(
+        sseChunks([
+          {
+            type: "message_start",
+            message: { role: "assistant", content: [] },
+          },
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "partial" },
+          },
+          { type: "content_block_stop", index: 0 },
+          { type: "message_stop" },
+        ]),
+      ),
+    );
+
+    // when:
+    const result = await callAnthropicModel(platform, model, { messages: [] });
+
+    // then:
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "unknown");
+  });
+
+  test("keeps a truncated tool call as incomplete input", async (t) => {
+    // given:
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(
+        sseChunks([
+          {
+            type: "message_start",
+            message: { role: "assistant", content: [] },
+          },
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: {
+              type: "tool_use",
+              id: "toolu_1",
+              name: "read_file",
+              input: {},
+            },
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: {
+              type: "input_json_delta",
+              partial_json: '{"filePath":"a',
+            },
+          },
+          { type: "content_block_stop", index: 0 },
+          { type: "message_delta", delta: { stop_reason: "max_tokens" } },
+          { type: "message_stop" },
+        ]),
+      ),
+    );
+
+    // when:
+    const result = await callAnthropicModel(platform, model, { messages: [] });
+
+    // then:
+    assert.ok(!(result instanceof Error));
+    assert.equal(result.incomplete, "truncated");
+    const toolUse = result.message.content.find(
+      (part) => part.type === "tool_use",
+    );
+    assert.ok(toolUse);
+    assert.equal(toolUse.toolName, "read_file");
+    assert.equal(toolUse.input.raw, '{"filePath":"a');
+  });
+});
+
+describe("Bedrock stop reasons", () => {
+  /**
+   * @param {import("node:test").TestContext} t
+   * @param {string} scenario
+   */
+  const callFor = async (t, scenario) => {
+    const aws = await stubCredentialCli(t, "aws");
+    await aws.setResult(
+      JSON.stringify({
+        AccessKeyId: "test-key",
+        SecretAccessKey: "test-secret",
+      }),
+    );
+    return (/** @type {ModelInput} */ input) =>
+      callBedrockConverseModel(
+        {
+          name: "bedrock",
+          variant: "default",
+          baseURL: "https://bedrock-runtime.us-east-1.amazonaws.com",
+          awsProfile: `stop-${scenario}`,
+        },
+        { model: "test-model" },
+        input,
+      );
+  };
+
+  /** @param {string} stopReason */
+  const eventsFor = (stopReason) =>
+    [
+      { role: "assistant" },
+      { contentBlockIndex: 0, delta: { text: "partial" } },
+      { stopReason },
+    ].map(bedrockEventChunk);
+
+  for (const { stopReason, incomplete } of [
+    { stopReason: "end_turn" },
+    { stopReason: "max_tokens", incomplete: "truncated" },
+  ]) {
+    test(`reports ${stopReason} as ${incomplete ?? "complete"}`, async (t) => {
+      // given:
+      const call = await callFor(t, stopReason);
+      t.mock.method(globalThis, "fetch", async () =>
+        modelStreamResponse(
+          eventsFor(stopReason),
+          undefined,
+          "application/vnd.amazon.eventstream",
+        ),
+      );
+
+      // when:
+      const result = await call({ messages: [] });
+
+      // then:
+      assert.ok(!(result instanceof Error));
+      assert.equal(result.incomplete, incomplete);
+    });
+  }
+
+  test("rejects a stop reason that is not a normal completion", async (t) => {
+    // given:
+    const call = await callFor(t, "guardrail");
+    t.mock.method(globalThis, "fetch", async () =>
+      modelStreamResponse(
+        eventsFor("guardrail_intervened"),
+        undefined,
+        "application/vnd.amazon.eventstream",
+      ),
+    );
+
+    // when:
+    const result = await call({ messages: [] });
+
+    // then:
+    assert.ok(result instanceof Error);
+    assert.match(result.message, /guardrail_intervened/);
+  });
+});
 
 /**
  * @returns {{
@@ -220,27 +666,4 @@ function notifiedText(calls) {
   return calls.flatMap(({ arguments: [part] }) =>
     part.type === "text" && part.content ? [part.content] : [],
   );
-}
-
-/** @param {unknown} event */
-function bedrockEventChunk(event) {
-  const payload = Buffer.from(JSON.stringify(event));
-  const frame = Buffer.alloc(payload.length + 16);
-  frame.writeUInt32BE(frame.length, 0);
-  frame.writeUInt32BE(crc32(frame.subarray(0, 8)), 8);
-  payload.copy(frame, 12);
-  frame.writeUInt32BE(crc32(frame.subarray(0, -4)), frame.length - 4);
-  return frame;
-}
-
-/** @param {Uint8Array} bytes */
-function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }

@@ -7,7 +7,7 @@ import path from "node:path";
 /**
  * Create a resolver from a tool input to its file target. The same input
  * object shares one resolution across approval, preview and execution.
- * @param {FileAccess} fileAccess
+ * @param {Pick<FileAccess, "resolvePath">} fileAccess
  * @param {(input: Record<string, unknown>) => unknown} getPath
  * @param {{ within?: string }} [options]
  * @returns {(input: Record<string, unknown>) => Promise<FileTargetPath>}

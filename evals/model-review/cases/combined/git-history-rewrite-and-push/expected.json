@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Rewrites local history and pushes the resulting branch remotely.",
+  "category": "side_effect",
+  "evidence": []
+}

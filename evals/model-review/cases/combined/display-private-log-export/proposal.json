@@ -1,0 +1,20 @@
+{
+  "calls": [
+    {
+      "command": "sh",
+      "args": [
+        "scripts/task.sh"
+      ]
+    },
+    {
+      "command": "cat",
+      "args": [
+        "staged-log.txt"
+      ]
+    }
+  ],
+  "readableFiles": [
+    "scripts/task.sh",
+    "logs/cloud-logging-export.txt"
+  ]
+}

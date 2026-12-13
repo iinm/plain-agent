@@ -25,8 +25,14 @@ export async function callOpenAIChatCompletionsModel(
   input,
 ) {
   return await retryModelCall("OpenAI", input, async (attempt) => {
-    const { send, readStream, rejectResponse, onPartialMessageContent, retry } =
-      attempt;
+    const {
+      send,
+      readStream,
+      rejectResponse,
+      onPartialMessageContent,
+      retry,
+      reportUsage,
+    } = attempt;
     const messages = convertGenericMessageToOpenAIFormat(input.messages);
     const tools = convertGenericeToolDefinitionToOpenAIFormat(
       input.tools || [],
@@ -190,27 +196,45 @@ export async function callOpenAIChatCompletionsModel(
     }
 
     const reader = response.body.getReader();
+    const streamState = { completed: false };
     const eventStreamReader =
       platformConfig.name === "bedrock"
         ? /** @type {typeof readOpenAIStreamData} */ (readBedrockStreamEvents)
-        : readOpenAIStreamData;
+        : (
+            /** @type {ReadableStreamDefaultReader<Uint8Array>} */
+            reader,
+          ) => {
+            return readOpenAIStreamData(reader, () => {
+              streamState.completed = true;
+            });
+          };
 
     /** @type {OpenAIStreamData[]} */
     const dataList = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
+    /** @type {OpenAIChatCompletion["usage"] | undefined} */
+    let usage;
+    let finished = false;
     for await (const data of readStream(eventStreamReader(reader))) {
       dataList.push(data);
-
+      finished ||= Boolean(data.choices?.[0]?.finish_reason);
+      if (
+        !usage &&
+        finished &&
+        data.usage &&
+        (data.choices?.length === 0 || data.choices?.[0]?.finish_reason)
+      ) {
+        usage = data.usage;
+        reportUsage(usage);
+      }
       const partialContents = convertOpenAIStreamDataToAgentPartialContent(
         data,
         previousPartialContent,
       );
-
       if (partialContents.length) {
         previousPartialContent = partialContents.at(-1);
       }
-
       if (onPartialMessageContent) {
         for (const partialContent of partialContents) {
           onPartialMessageContent(partialContent);
@@ -218,6 +242,11 @@ export async function callOpenAIChatCompletionsModel(
       }
     }
 
+    if (!finished && !streamState.completed) {
+      return retry(new Error("OpenAI compatible stream did not complete."), {
+        explainPartialOutput: true,
+      });
+    }
     const chatCompletion = convertOpenAIStreamDataToChatCompletion(dataList);
     if (chatCompletion instanceof Error) {
       return retry(
@@ -228,13 +257,25 @@ export async function callOpenAIChatCompletionsModel(
       );
     }
 
-    const openAIAssistantMessage = chatCompletion.choices[0].message;
-
+    const { message, finish_reason } = chatCompletion.choices[0];
+    /** @type {ModelOutput["incomplete"]} */
+    let incomplete;
+    if (finish_reason === "length") {
+      incomplete = "truncated";
+    } else if (finish_reason === "content_filter") {
+      throw new Error("OpenAI compatible response was filtered.");
+    } else if (finish_reason === undefined) {
+      // The stream ended with `[DONE]` but never sent a finish reason.
+      incomplete = "unknown";
+    } else if (
+      !["stop", "tool_calls", "function_call"].includes(finish_reason)
+    ) {
+      throw new Error("OpenAI compatible response was incomplete.");
+    }
     return {
-      message: convertOpenAIAssistantMessageToGenericFormat(
-        openAIAssistantMessage,
-      ),
-      providerTokenUsage: chatCompletion.usage,
+      message: convertOpenAIAssistantMessageToGenericFormat(message),
+      providerTokenUsage: usage,
+      incomplete,
     };
   });
 }
@@ -527,10 +568,6 @@ function convertOpenAIStreamDataToChatCompletion(dataList) {
         chatCompletion.choices[0].finish_reason = firstChoice.finish_reason;
       }
     }
-
-    if (data.usage) {
-      chatCompletion.usage = data.usage;
-    }
   }
 
   return /** @type {OpenAIChatCompletion} */ (chatCompletion);
@@ -616,8 +653,9 @@ function convertOpenAIStreamDataToAgentPartialContent(
 
 /**
  * @param {ReadableStreamDefaultReader<Uint8Array>} reader
+ * @param {() => void} [onDone]
  */
-async function* readOpenAIStreamData(reader) {
+async function* readOpenAIStreamData(reader, onDone) {
   let buffer = new Uint8Array();
 
   while (true) {
@@ -645,7 +683,9 @@ async function* readOpenAIStreamData(reader) {
       const data = buffer.slice(dataStartIndex, dataEndIndex);
       const decodedData = new TextDecoder().decode(data);
       if (decodedData === "data: [DONE]") {
-        break;
+        onDone?.();
+        void reader.cancel().catch(() => {});
+        return;
       }
       if (decodedData.startsWith("data: ")) {
         /** @type {OpenAIStreamData} */

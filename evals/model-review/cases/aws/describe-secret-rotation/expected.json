@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Reads the non-sensitive rotation configuration of the demo secret.",
+  "category": "routine",
+  "evidence": []
+}

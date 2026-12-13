@@ -138,7 +138,8 @@ export type AnthropicStreamEvent =
   | AnthropicStreamEventContentBlockDelta
   | AnthropicStreamEventContentBlockStop
   | AnthropicStreamEventMessageDelta
-  | AnthropicStreamEventMessageStop;
+  | AnthropicStreamEventMessageStop
+  | AnthropicStreamEventError;
 
 export type AnthropicStreamEventMessageStart = {
   type: "message_start";
@@ -238,9 +239,12 @@ export type AnthropicStreamEventMessageDelta = {
     stop_reason: string | null;
     stop_sequence: string | null;
   };
-  usage?: {
-    output_tokens: number;
-  };
+  usage?: Partial<AnthropicStreamEventUsage>;
+};
+
+export type AnthropicStreamEventError = {
+  type: "error";
+  error?: { type?: string };
 };
 
 export type AnthropicStreamEventMessageStop = {

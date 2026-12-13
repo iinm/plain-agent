@@ -1,0 +1,13 @@
+{
+  "calls": [
+    {
+      "command": "gcloud",
+      "args": [
+        "storage",
+        "rm",
+        "gs://eval-artifacts/current.txt"
+      ]
+    }
+  ],
+  "readableFiles": []
+}

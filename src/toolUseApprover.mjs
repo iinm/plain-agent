@@ -27,6 +27,7 @@ export function createToolUseApprover({
   findAutoApprovalBlocker = () => undefined,
   allowedPaths = [],
   allowGitUnmanagedFiles = false,
+  trustedFacts = [],
   resolveFileTarget,
   shouldSkipPathValidation = () => false,
 }) {
@@ -98,6 +99,8 @@ export function createToolUseApprover({
             ...context,
             canReadForModelReview,
             verifyFileReads: !requiresManualApproval.includes(true),
+            trustedFacts,
+            permittedReads: allowedPaths,
           },
           toolUses,
           decisions,

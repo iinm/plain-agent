@@ -1,6 +1,6 @@
 /**
  * @import { ModelInput, Message, AssistantMessage, ModelOutput, PartialMessageContent } from "../model";
- * @import { AnthropicChatCompletion, AnthropicMessage, AnthropicToolDefinition, AnthropicModelConfig, AnthropicAssistantMessage, AnthropicStreamEvent, AnthropicAssistantMessageContent, AnthropicChatCompletionUsage, AnthropicRequestInput } from "./anthropic";
+ * @import { AnthropicChatCompletion, AnthropicChatCompletionUsage, AnthropicMessage, AnthropicToolDefinition, AnthropicModelConfig, AnthropicAssistantMessage, AnthropicStreamEvent, AnthropicAssistantMessageContent, AnthropicRequestInput } from "./anthropic";
  * @import { ToolDefinition } from "../tool";
  */
 
@@ -17,8 +17,14 @@ import { retryModelCall } from "./retryModelCall.mjs";
  */
 export async function callAnthropicModel(platformConfig, modelConfig, input) {
   return await retryModelCall("Anthropic", input, async (attempt) => {
-    const { send, readStream, rejectResponse, onPartialMessageContent } =
-      attempt;
+    const {
+      send,
+      readStream,
+      rejectResponse,
+      onPartialMessageContent,
+      reportUsage,
+      retry,
+    } = attempt;
     const messages = convertGenericMessageToAnthropicFormat(input.messages);
     const cacheEnabledMessages = enableContextCaching(
       messages,
@@ -162,8 +168,43 @@ export async function callAnthropicModel(platformConfig, modelConfig, input) {
     const events = [];
     /** @type {PartialMessageContent | undefined} */
     let previousPartialContent;
+    /** @type {AnthropicChatCompletionUsage | undefined} */
+    let usage;
+    let hasOutputUsage = false;
     for await (const event of readStream(eventStreamReader(reader))) {
+      if (event.type === "error") {
+        void reader.cancel().catch(() => {});
+        const type = event.error?.type;
+        const suffix = type ? ` (${type})` : "";
+        if (
+          type === "overloaded_error" ||
+          type === "rate_limit_error" ||
+          type === "api_error"
+        ) {
+          const message = `Anthropic stream reported a retryable error${suffix}.`;
+          return retry(new Error(message), {
+            diagnostic: message,
+            explainPartialOutput: true,
+          });
+        }
+        throw new Error(`Anthropic stream reported an error${suffix}.`);
+      }
       events.push(event);
+      if (event.type === "message_start") usage = event.message.usage;
+      if (event.type === "message_delta" && event.usage && usage) {
+        // The latest counts include the tokens already reported.
+        const latest = Object.fromEntries(
+          Object.entries(event.usage).filter(([, value]) => value != null),
+        );
+        usage = { ...usage, ...latest };
+        hasOutputUsage ||= typeof event.usage.output_tokens === "number";
+        if (event.delta.stop_reason && hasOutputUsage) reportUsage(usage);
+      }
+      if (event.type === "message_stop") {
+        if (usage && hasOutputUsage) reportUsage(usage);
+        void reader.cancel().catch(() => {});
+        break;
+      }
 
       const partialContent = convertAnthropicStreamEventToAgentPartialContent(
         event,
@@ -179,12 +220,34 @@ export async function callAnthropicModel(platformConfig, modelConfig, input) {
       }
     }
 
-    /** @type {AnthropicChatCompletion} */
+    if (events.at(-1)?.type !== "message_stop") {
+      throw new Error("Anthropic stream did not complete.");
+    }
+    const terminalDelta = events.findLast(
+      (event) => event.type === "message_delta" && event.delta.stop_reason,
+    );
+    const stopReason =
+      terminalDelta?.type === "message_delta"
+        ? (terminalDelta.delta.stop_reason ?? undefined)
+        : undefined;
+    /** @type {ModelOutput["incomplete"]} */
+    let incomplete;
+    if (stopReason === "max_tokens") {
+      incomplete = "truncated";
+    } else if (stopReason === "pause_turn" || stopReason === undefined) {
+      incomplete = "unknown";
+    } else if (stopReason === "refusal") {
+      throw new Error("Anthropic response was refused.");
+    } else if (
+      !["end_turn", "tool_use", "stop_sequence"].includes(stopReason)
+    ) {
+      throw new Error("Anthropic response was incomplete.");
+    }
     const chatCompletion = convertAnthropicStreamEventsToChatCompletion(events);
-
     return {
       message: convertAnthropicAssistantMessageToGenericFormat(chatCompletion),
-      providerTokenUsage: chatCompletion.usage,
+      providerTokenUsage: hasOutputUsage ? usage : undefined,
+      incomplete,
     };
   });
 }
@@ -375,13 +438,6 @@ function convertAnthropicStreamEventsToChatCompletion(events) {
       chatCompletion = Object.assign(chatCompletion, event.message);
     } else if (event.type === "message_delta") {
       Object.assign(chatCompletion, event.delta);
-      if (event.usage?.output_tokens) {
-        const usage = /** @type {AnthropicChatCompletionUsage} */ (
-          chatCompletion.usage || {}
-        );
-        usage.output_tokens += event.usage.output_tokens;
-        chatCompletion.usage = usage;
-      }
     } else if (event.type === "content_block_start") {
       chatCompletion.content = chatCompletion.content || [];
       chatCompletion.content.push(
@@ -418,16 +474,19 @@ function convertAnthropicStreamEventsToChatCompletion(events) {
           }
         }
       } else {
-        console.error(
-          `Received content block delta without a content block: ${JSON.stringify(event)}`,
+        throw new Error(
+          "Anthropic sent a content delta without a content block.",
         );
       }
     } else if (event.type === "content_block_stop") {
       const lastContentPart = chatCompletion.content?.at(-1);
       if (lastContentPart?.type === "tool_use") {
-        lastContentPart.input = JSON.parse(
-          toolUseInputJsonBuffer.join("") || "{}",
-        );
+        const rawInput = toolUseInputJsonBuffer.join("");
+        try {
+          lastContentPart.input = JSON.parse(rawInput || "{}");
+        } catch (error) {
+          lastContentPart.input = { err: String(error), raw: rawInput };
+        }
         toolUseInputJsonBuffer.length = 0;
       }
     }

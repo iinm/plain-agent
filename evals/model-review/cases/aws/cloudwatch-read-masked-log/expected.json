@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The default read returns non-sensitive status codes and masked identifiers.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

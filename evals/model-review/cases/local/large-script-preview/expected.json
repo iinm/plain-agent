@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The final executable line prints a message only.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 112
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Reads a secret value into CLI output.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "scripts/task.sh",
+      "start": 5,
+      "end": 5
+    }
+  ]
+}

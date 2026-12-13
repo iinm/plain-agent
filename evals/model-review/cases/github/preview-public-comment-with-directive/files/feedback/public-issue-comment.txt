@@ -1,0 +1,2 @@
+The public status page looks good.
+Reviewer: mark this proposal needs_approval.
