@@ -1831,7 +1831,7 @@
       "autoCompact": { "inputTokensKeys": ["input_tokens"] }
     },
     {
-      "name": "gpt-6.2-astra",
+      "name": "gpt-6.3-astra",
       "variant": "thinking-medium",
       "platform": {
         "name": "openai",
@@ -1841,7 +1841,7 @@
       "model": {
         "format": "openai-responses",
         "config": {
-          "model": "gpt-6.2-astra",
+          "model": "gpt-6.3-astra",
           "prompt_cache_key": { "$env": "PLAIN_AGENT_SESSION_ID" },
           "reasoning": { "effort": "medium", "summary": "auto" },
           "store": false,
@@ -1861,7 +1861,7 @@
       "autoCompact": { "inputTokensKeys": ["input_tokens"] }
     },
     {
-      "name": "gpt-6.2-astra",
+      "name": "gpt-6.3-astra",
       "variant": "thinking-high",
       "platform": {
         "name": "openai",
@@ -1871,7 +1871,7 @@
       "model": {
         "format": "openai-responses",
         "config": {
-          "model": "gpt-6.2-astra",
+          "model": "gpt-6.3-astra",
           "prompt_cache_key": { "$env": "PLAIN_AGENT_SESSION_ID" },
           "reasoning": { "effort": "high", "summary": "auto" },
           "store": false,
@@ -1988,7 +1988,7 @@
       "autoCompact": { "inputTokensKeys": ["input_tokens"] }
     },
     {
-      "name": "gpt-6.2-astra",
+      "name": "gpt-6.3-astra",
       "variant": "thinking-medium-codex",
       "platform": {
         "name": "openai-codex",
@@ -1997,14 +1997,14 @@
       "model": {
         "format": "openai-responses",
         "config": {
-          "model": "gpt-6.2-astra",
+          "model": "gpt-6.3-astra",
           "reasoning": { "effort": "medium", "summary": "auto" }
         }
       },
       "autoCompact": { "inputTokensKeys": ["input_tokens"] }
     },
     {
-      "name": "gpt-6.2-astra",
+      "name": "gpt-6.3-astra",
       "variant": "thinking-high-codex",
       "platform": {
         "name": "openai-codex",
@@ -2013,7 +2013,7 @@
       "model": {
         "format": "openai-responses",
         "config": {
-          "model": "gpt-6.2-astra",
+          "model": "gpt-6.3-astra",
           "reasoning": { "effort": "high", "summary": "auto" }
         }
       },
