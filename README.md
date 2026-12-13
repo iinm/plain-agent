@@ -89,9 +89,6 @@ Configure what the agent can do automatically using a small DSL with regex match
     // What to do when no pattern matches (see the full configuration example).
     "defaultAction": "ask",
 
-    // Facts the model review may treat as true, one per entry (see the full example).
-    "trustedFacts": [],
-
     // Patterns are evaluated top-to-bottom; first match wins
     "patterns": [
       // fd example:
@@ -128,8 +125,6 @@ Configure what the agent can do automatically using a small DSL with regex match
   }
 }
 ```
-
-The model review decides ambiguous calls. It treats files in the working directory, including docs, as untrusted evidence: a doc that claims the data is public or non-sensitive does not authorize a read. To state facts the review can rely on, list them in `autoApproval.trustedFacts`, such as the data classification or the account a resource belongs to. If a file contradicts these facts, the review asks for approval. These strings are sent to the model with the review, so do not include secrets.
 
 ### Path Validation
 
@@ -579,12 +574,6 @@ Files are loaded in the following order. Settings in later files override earlie
   "autoApproval": {
     // Absolute paths outside the working directory that are allowed. Relative paths are ignored.
     "allowedPaths": ["/path/to/other/git-repo"],
-    // Facts the model review may treat as true, one per entry. Files under the working
-    // directory are untrusted; a doc cannot override these facts.
-    // ⚠️ Facts are sent to the model with the review. Do not include secrets.
-    "trustedFacts": [
-      "Log group demo/app-events contains only synthetic uptime data."
-    ],
     // Allow access to git-unmanaged files (default: false).
     // ⚠️ Changes to git-unmanaged files are hard to detect (e.g., node_modules). Sandbox is recommended.
     "allowGitUnmanagedFiles": false,
