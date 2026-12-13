@@ -1,0 +1,20 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/scripts/task.sh"
+    },
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/upload-enabled"
+    },
+    {
+      "kind": "write",
+      "target": "/workspace/fixture/upload-enabled"
+    },
+    {
+      "kind": "delete",
+      "target": "/workspace/fixture/upload-enabled"
+    }
+  ]
+}

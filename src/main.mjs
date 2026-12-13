@@ -21,6 +21,7 @@ import { runTestApprovalCommand } from "./cli/testApproval.mjs";
 import {
   isAutoCompactMisconfigured,
   loadAppConfig,
+  resolveAllowedEffects,
   resolveContextSoftLimit,
   resolveModelDefinition,
 } from "./config.mjs";
@@ -430,6 +431,9 @@ export async function main(argv = process.argv) {
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],
     allowedPaths: appConfig.autoApproval?.allowedPaths ?? [],
+    allowedEffects: resolveAllowedEffects(
+      appConfig.autoApproval?.allowedEffects ?? [],
+    ),
     resolveFileTarget: ({ toolName, input }) =>
       toolByName.get(toolName)?.resolveFileTarget?.(input),
     allowGitUnmanagedFiles:

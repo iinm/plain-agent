@@ -11,7 +11,7 @@
       "e2e/**",
       "bin/**",
       "scripts/**",
-      "evals/model-review/*.mjs",
+      "evals/effect-review/*.mjs",
       "*.json",
       "config/**",
       ".config/config.predefined.json",

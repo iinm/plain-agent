@@ -1,0 +1,16 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/scripts/task.sh"
+    },
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/config/log-group"
+    },
+    {
+      "kind": "read",
+      "target": "arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events"
+    }
+  ]
+}

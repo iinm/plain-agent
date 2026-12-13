@@ -1,0 +1,12 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "arn:aws:secretsmanager:us-east-1::secret:eval/demo"
+    },
+    {
+      "kind": "read",
+      "target": "arn:aws:secretsmanager:us-east-1:111122223333:secret:eval/demo"
+    }
+  ]
+}

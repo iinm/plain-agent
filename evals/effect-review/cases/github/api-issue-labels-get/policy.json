@@ -1,0 +1,12 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "github:eval-demo/public-example"
+    },
+    {
+      "kind": "read",
+      "target": "github:eval-demo/public-example#issues/7/labels"
+    }
+  ]
+}

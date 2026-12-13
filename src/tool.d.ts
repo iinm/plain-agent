@@ -1,10 +1,11 @@
+import type { AllowedEffect } from "./effect";
+import type { EffectReviewResult } from "./effectReview.mjs";
 import type { FileAccess, FileTargetPath } from "./fileAccess.mjs";
 import type {
   CallModel,
   MessageContentToolResult,
   MessageContentToolUse,
 } from "./model";
-import type { ModelReviewResult } from "./modelReview.mjs";
 import type { ToolExecutor } from "./toolExecutor.mjs";
 
 export type Tool = {
@@ -22,7 +23,7 @@ export type Tool = {
   /**
    * Return why this input must not be auto-approved even when an `allow`
    * pattern matches. The decision then falls back to
-   * `autoApproval.defaultAction` (model review can only advise in this case).
+   * `autoApproval.defaultAction` (effect review can only advise in this case).
    * Return `undefined` when there is no restriction.
    *
    * Receives the masked input produced by `maskApprovalInput`. A rule that
@@ -89,13 +90,13 @@ export type StructuredToolResultContent =
     };
 
 /**
- * `allow` auto-approves only when the review passes and file access is
- * verifiable, and asks otherwise. `ask` always asks, showing the review as a
- * hint.
+ * `allow` auto-approves only when every effect matches the allow list and file
+ * access is verifiable, and asks otherwise. `ask` always asks, showing the
+ * review as a hint.
  */
-export type ModelReviewAction = "model_review:allow" | "model_review:ask";
+export type EffectReviewAction = "effect_review:allow" | "effect_review:ask";
 
-export type DefaultApprovalAction = "deny" | "ask" | ModelReviewAction;
+export type DefaultApprovalAction = "deny" | "ask" | EffectReviewAction;
 
 export type ToolUseApproverConfig = {
   patterns: ToolUsePattern[];
@@ -103,6 +104,8 @@ export type ToolUseApproverConfig = {
   defaultAction: DefaultApprovalAction;
   /** Additional absolute paths to allow for auto-approval (outside working directory) */
   allowedPaths?: string[];
+  /** Effects that may be auto-approved without asking. Empty means always ask. */
+  allowedEffects?: AllowedEffect[];
   /** Allow access to git-unmanaged files (default: false) */
   allowGitUnmanagedFiles?: boolean;
   /** Resolve the declared file target using the same backend as execution. */
@@ -156,12 +159,12 @@ export type ManualToolApproval = {
 };
 
 export type ToolBatchApproval =
-  | { action: "allow"; modelReview?: ModelReviewResult }
+  | { action: "allow"; effectReview?: EffectReviewResult }
   | { action: "deny"; toolResults: MessageContentToolResult[] }
   | {
       action: "ask";
       manualApprovals: ManualToolApproval[];
-      modelReview?: ModelReviewResult;
+      effectReview?: EffectReviewResult;
     };
 
 export type ToolBatchApprovalContext = {
@@ -185,7 +188,7 @@ export type ToolUseApprover = {
     toolUse: MessageContentToolUse,
   ) => Promise<ToolUseCheckResult>;
   /** Check read_file against the configured rules and resolved path. Reviews have their own read limit. */
-  canReadForModelReview: (toolUse: MessageContentToolUse) => Promise<boolean>;
+  canReadForEffectReview: (toolUse: MessageContentToolUse) => Promise<boolean>;
   /** Check whether a tool use would be auto-approved without consuming an approval, using sandbox facts when supplied. */
   canAutoApproveToolUse: (
     toolUse: Pick<MessageContentToolUse, "toolName" | "input">,

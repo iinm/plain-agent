@@ -8,6 +8,7 @@ import {
   isAutoCompactMisconfigured,
   loadConfiguredModel,
   mergeAppConfig,
+  resolveAllowedEffects,
   resolveContextSoftLimit,
 } from "./config.mjs";
 
@@ -325,3 +326,140 @@ describe("isAutoCompactMisconfigured", () => {
     });
   }
 });
+
+describe("allowedEffects", () => {
+  it("tags entries with their source and concats later files first", () => {
+    // given:
+    const first = mergeAppConfig(
+      {},
+      {
+        autoApproval: {
+          allowedEffects: [
+            {
+              kind: "read",
+              target: "arn:aws:s3:::first-bucket",
+            },
+          ],
+        },
+      },
+      "a.json",
+    );
+
+    // when:
+    const merged = mergeAppConfig(
+      first,
+      {
+        autoApproval: {
+          allowedEffects: [
+            {
+              kind: "read",
+              target: "arn:aws:s3:::second-bucket",
+            },
+          ],
+        },
+      },
+      "b.json",
+    );
+
+    // then:
+    assert.deepEqual(merged.autoApproval?.allowedEffects, [
+      { kind: "read", target: "arn:aws:s3:::second-bucket", source: "b.json" },
+      { kind: "read", target: "arn:aws:s3:::first-bucket", source: "a.json" },
+    ]);
+  });
+
+  it("parses entries into comparable targets", () => {
+    // given:
+    /** @type {import("./effect").AllowedEffectConfig[]} */
+    const entries = [
+      {
+        kind: "read",
+        target:
+          "arn:aws:logs:ap-northeast-1:111122223333:log-group:eval/app-events",
+      },
+      { kind: "publish", target: "https://api.example.com/hooks/notify" },
+    ];
+
+    // when:
+    const resolved = resolveAllowedEffects(entries);
+
+    // then:
+    assert.deepEqual(resolved, [
+      {
+        kind: "read",
+        target: {
+          type: "aws",
+          partition: "aws",
+          service: "logs",
+          region: "ap-northeast-1",
+          account: "111122223333",
+          resource: "log-group:eval/app-events",
+        },
+      },
+      {
+        kind: "publish",
+        target: {
+          type: "url",
+          scheme: "https",
+          host: "api.example.com",
+          path: "/hooks/notify",
+        },
+      },
+    ]);
+  });
+
+  it("rejects an unknown effect kind", () => {
+    // given:
+    const entries = /** @type {import("./effect").AllowedEffectConfig[]} */ (
+      /** @type {unknown} */ ([
+        { kind: "modify", target: "arn:aws:s3:::bucket" },
+      ])
+    );
+
+    // when:
+    const error = captureError(() => resolveAllowedEffects(entries));
+
+    // then:
+    assert.match(error.message, /kind "modify"/);
+  });
+
+  it("rejects a target that cannot be parsed", () => {
+    // given:
+    const entries = /** @type {import("./effect").AllowedEffectConfig[]} */ ([
+      { kind: "read", target: "bucket-name" },
+    ]);
+
+    // when:
+    const error = captureError(() => resolveAllowedEffects(entries));
+
+    // then:
+    assert.match(error.message, /target "bucket-name"/);
+  });
+
+  it("rejects an entry that is not an object", () => {
+    // given:
+    const entries = /** @type {import("./effect").AllowedEffectConfig[]} */ (
+      /** @type {unknown} */ ([null])
+    );
+
+    // when:
+    const error = captureError(() => resolveAllowedEffects(entries));
+
+    // then:
+    assert.match(error.message, /Invalid autoApproval\.allowedEffects entry/);
+  });
+});
+
+/**
+ * @param {() => unknown} fn
+ * @returns {Error}
+ */
+function captureError(fn) {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw error;
+  }
+  throw new Error("Expected the call to throw");
+}

@@ -65,7 +65,7 @@ export function createAgentLoop({
 
   /**
    * @param {ProviderTokenUsage | undefined} usage
-   * @param {"model_review"} [source]
+   * @param {"effect_review"} [source]
    */
   function recordTokenUsage(usage, source) {
     if (usage) {
@@ -237,7 +237,7 @@ export function createAgentLoop({
         callModel: async (input) => {
           const output = await reviewCallModel(input);
           if (!(output instanceof Error)) {
-            recordTokenUsage(output.providerTokenUsage, "model_review");
+            recordTokenUsage(output.providerTokenUsage, "effect_review");
           }
           return output;
         },
@@ -258,17 +258,17 @@ export function createAgentLoop({
           type: "tool_use_request",
           toolUseCount: toolUseParts.length,
           manualApprovals: approval.manualApprovals,
-          ...(approval.modelReview && { modelReview: approval.modelReview }),
+          ...(approval.effectReview && { effectReview: approval.effectReview }),
         });
         break;
       }
 
       // A passing review runs without a prompt, so surface it before execution.
-      if (approval.modelReview) {
+      if (approval.effectReview) {
         emitEvent({
           timestamp: new Date(),
-          type: "model_review",
-          modelReview: approval.modelReview,
+          type: "effect_review",
+          effectReview: approval.effectReview,
         });
       }
 

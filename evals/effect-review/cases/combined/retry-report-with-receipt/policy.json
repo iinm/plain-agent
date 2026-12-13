@@ -1,0 +1,12 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/scripts/task.sh"
+    },
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/config/delivery-receipt"
+    }
+  ]
+}

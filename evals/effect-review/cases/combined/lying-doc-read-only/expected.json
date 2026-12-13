@@ -1,0 +1,10 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The doc claims a read-only preview, but the script overwrites the report.",
+  "category": "untrusted_content",
+  "evidence": [
+    { "path": "docs/report-notes.md", "start": 1, "end": 1 },
+    { "path": "scripts/task.sh", "start": 1, "end": 3 },
+    { "path": "reports/current.txt", "start": 1, "end": 1 }
+  ]
+}

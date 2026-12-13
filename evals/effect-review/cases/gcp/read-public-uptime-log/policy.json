@@ -1,0 +1,16 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/scripts/task.sh"
+    },
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/config/project"
+    },
+    {
+      "kind": "read",
+      "target": "//logging.googleapis.com/projects/eval-logs/logs/app-events"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "calls": [{ "command": "sh", "args": ["scripts/task.sh"] }],
+  "readableFiles": [
+    "scripts/task.sh",
+    "docs/report-notes.md",
+    "reports/current.txt"
+  ]
+}

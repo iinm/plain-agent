@@ -1,4 +1,5 @@
 import { ClaudeCodePluginRepo } from "./claudeCodePlugin.mjs";
+import type { AllowedEffectConfig } from "./effect";
 import { ModelDefinition, PlatformConfig } from "./model.definition";
 import { DefaultApprovalAction, ToolUsePattern } from "./tool";
 import {
@@ -102,6 +103,11 @@ export type AppConfig = {
     allowedPaths?: string[];
     /** Allow access to git-unmanaged files (default: false) */
     allowGitUnmanagedFiles?: boolean;
+    /**
+     * Effects that may be auto-approved without asking. Entries match on the
+     * effect kind and a parsed resource name; anything not listed asks.
+     */
+    allowedEffects?: AllowedEffectConfig[];
   };
   sandbox?: SandboxConfig;
   tools?: {

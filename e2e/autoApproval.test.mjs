@@ -154,7 +154,7 @@ describe("auto-approval", () => {
     { mode: "allow", verdict: "needs_approval", needsApproval: true },
     { mode: "allow", verdict: "invalid", needsApproval: true },
   ]) {
-    it(`reviews the full batch for model_review:${mode} with verdict ${verdict}`, async () => {
+    it(`reviews the full batch for effect_review:${mode} with verdict ${verdict}`, async () => {
       // given:
       const configPath = path.join(workDir, ".plain-agent", "config.json");
       const originalConfig = await fs.readFile(configPath, "utf8");
@@ -166,8 +166,11 @@ describe("auto-approval", () => {
           {
             toolName: "exec_command",
             input: { command: "sh" },
-            action: `model_review:${mode}`,
+            action: `effect_review:${mode}`,
           },
+        ],
+        allowedEffects: [
+          { kind: "read", target: path.join(workDir, "review-script.sh") },
         ],
       };
       await fs.writeFile(configPath, JSON.stringify(config));
@@ -193,10 +196,18 @@ describe("auto-approval", () => {
       ];
       /** @type {string[]} */
       const requests = [];
-      const hint =
-        verdict === "pass"
-          ? "Only prints a line."
-          : "Check the script before running.";
+      const reviewText = JSON.stringify({
+        effects: [
+          {
+            kind: "read",
+            target:
+              verdict === "pass"
+                ? path.join(workDir, scriptPath)
+                : path.join(workDir, "unlisted.txt"),
+          },
+        ],
+        unknown: [],
+      });
       respondWith = (body) => {
         requests.push(body);
         switch (requests.length) {
@@ -208,9 +219,7 @@ describe("auto-approval", () => {
             });
           case 3:
             return sseTextResponse(
-              verdict === "invalid"
-                ? "unstructured verdict"
-                : JSON.stringify({ verdict, reason: hint }),
+              verdict === "invalid" ? "unstructured manifest" : reviewText,
             );
           case 4:
             return sseTextResponse(
@@ -233,9 +242,15 @@ describe("auto-approval", () => {
       if (needsApproval) {
         await waitForOutput(output, /Approve all 2 tool calls\?/, 3000);
         const rendered = stripVTControlCharacters(output.join(""));
-        assert.ok(rendered.includes("Model review ("));
+        assert.ok(rendered.includes("Effect review ("));
         assert.ok(
-          rendered.includes(verdict === "invalid" ? "invalid verdict" : hint),
+          rendered.includes(
+            verdict === "invalid"
+              ? "invalid manifest"
+              : verdict === "pass"
+                ? "The reported effect matches"
+                : "No rule allows",
+          ),
         );
         assert.equal(requests.length, verdict === "invalid" ? 4 : 3);
         proc.stdin.write("y\n");
@@ -268,8 +283,12 @@ describe("auto-approval", () => {
       assert.ok(!finalRequest?.includes('"tool_call_id":"inspect"'));
       if (!needsApproval) {
         const rendered = stripVTControlCharacters(output.join(""));
-        assert.match(rendered, /Model review \(pass\)/);
-        assert.ok(rendered.includes(hint));
+        assert.match(rendered, /Effect review \(pass\)/);
+        assert.ok(
+          rendered.includes(
+            "The reported effect matches the configured allow list.",
+          ),
+        );
         assert.doesNotMatch(rendered, /Approve/);
       }
     });

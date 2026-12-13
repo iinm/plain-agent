@@ -1,11 +1,13 @@
 /**
  * @import { AppConfig } from "./config";
+ * @import { AllowedEffectConfig } from "./effect";
  * @import { ToolUsePattern } from "./tool";
  * @import { ModelDefinition } from "./model.definition";
  */
 
 /**
  * @typedef {ToolUsePattern & { source?: string }} ToolUsePatternWithSource
+ * @typedef {AllowedEffectConfig & { source?: string }} AllowedEffectConfigWithSource
  * @typedef {Pick<AppConfig, "models" | "platforms">} ModelCatalog
  * @typedef {{name: string, variant: string}} CatalogIdentity
  * @typedef {(entry: CatalogIdentity) => CatalogIdentity | undefined} ReadCatalogIdentity
@@ -16,6 +18,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { styleText } from "node:util";
+import { parseEffectTarget } from "./effectTarget.mjs";
 import {
   AGENT_PROJECT_METADATA_DIR,
   AGENT_ROOT,
@@ -83,7 +86,7 @@ export async function loadAppConfig(options = {}) {
  * names and variants first, then load settings for the selected entries. The
  * named files are read without the interactive trust check because the caller
  * selected them explicitly; this is intended for non-interactive runs such as
- * the model-review benchmark.
+ * the effect-review benchmark.
  * @param {string} selector
  * @param {string[]} configFiles
  * @param {NodeJS.ProcessEnv} [env]
@@ -172,6 +175,16 @@ export function mergeAppConfig(merged, config, source) {
         ...(config.autoApproval?.allowedPaths ?? []),
         ...(merged.autoApproval?.allowedPaths ?? []),
       ],
+      allowedEffects: [
+        ...(config.autoApproval?.allowedEffects ?? []).map(
+          (entry) =>
+            /** @type {AllowedEffectConfigWithSource} */ ({
+              ...entry,
+              source,
+            }),
+        ),
+        ...(merged.autoApproval?.allowedEffects ?? []),
+      ],
       allowGitUnmanagedFiles:
         config.autoApproval?.allowGitUnmanagedFiles ??
         merged.autoApproval?.allowGitUnmanagedFiles,
@@ -230,6 +243,43 @@ export function mergeAppConfig(merged, config, source) {
       ...(config.claudeCodePlugins ?? []),
     ],
   };
+}
+
+const EFFECT_KINDS = new Set(["read", "write", "publish", "delete"]);
+
+/**
+ * Parse `autoApproval.allowedEffects` into comparable entries. Throws when an
+ * entry can never match, so a broken config fails at startup instead of
+ * silently approving nothing.
+ * @param {AllowedEffectConfig[]} entries
+ * @returns {import("./effect").AllowedEffect[]}
+ */
+export function resolveAllowedEffects(entries) {
+  return entries.map((entry) => parseAllowedEffect(entry));
+}
+
+/**
+ * @param {AllowedEffectConfig} entry
+ * @returns {import("./effect").AllowedEffect}
+ */
+function parseAllowedEffect(entry) {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+    throw new Error("Invalid autoApproval.allowedEffects entry.");
+  }
+  const source = /** @type {AllowedEffectConfigWithSource} */ (entry).source;
+  const where = source ? ` in ${source}` : "";
+  if (typeof entry.kind !== "string" || !EFFECT_KINDS.has(entry.kind)) {
+    throw new Error(
+      `Invalid autoApproval.allowedEffects kind "${entry.kind}"${where}. Use read, write, publish, or delete.`,
+    );
+  }
+  const target = parseEffectTarget(entry.target);
+  if (!target) {
+    throw new Error(
+      `Invalid autoApproval.allowedEffects target "${entry.target}"${where}.`,
+    );
+  }
+  return { kind: entry.kind, target };
 }
 
 /**

@@ -11,7 +11,7 @@ const BATCH_OUTPUT_EVENT_TYPES = new Set([
   "message",
   "token_usage",
   "subagent_switched",
-  "model_review",
+  "effect_review",
   "session_end",
   "error",
 ]);
@@ -50,7 +50,7 @@ export async function startBatchSession({
 
     if (
       BATCH_OUTPUT_EVENT_TYPES.has(event.type) ||
-      (event.type === "tool_use_request" && event.modelReview)
+      (event.type === "tool_use_request" && event.effectReview)
     ) {
       outputEvent(event);
     }

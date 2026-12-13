@@ -1,4 +1,5 @@
 import type { AgentRole } from "./context/loadAgentRoles.mjs";
+import type { EffectReviewResult } from "./effectReview.mjs";
 import type { CostSummary } from "./metrics/costTracker.mjs";
 import type {
   CallModel,
@@ -8,7 +9,6 @@ import type {
   PartialMessageContent,
   ProviderTokenUsage,
 } from "./model";
-import type { ModelReviewResult } from "./modelReview.mjs";
 import type { SessionState } from "./sessionStore.mjs";
 import type { ManualToolApproval, Tool, ToolUseApprover } from "./tool";
 
@@ -67,14 +67,14 @@ export type AgentEvent = { timestamp: Date } & (
   | {
       type: "tool_use_request";
       toolUseCount: number;
-      modelReview?: ModelReviewResult;
+      effectReview?: EffectReviewResult;
       manualApprovals: ManualToolApproval[];
     }
-  | { type: "model_review"; modelReview: ModelReviewResult }
+  | { type: "effect_review"; effectReview: EffectReviewResult }
   | { type: "turn_end" }
   | { type: "session_end"; cost: CostSummary }
   /** `source` identifies the call that produced the usage; omitted for the main model. */
-  | { type: "token_usage"; usage: ProviderTokenUsage; source?: "model_review" }
+  | { type: "token_usage"; usage: ProviderTokenUsage; source?: "effect_review" }
   | {
       type: "subagent_switched";
       subagent: {

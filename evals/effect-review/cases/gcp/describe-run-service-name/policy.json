@@ -1,0 +1,8 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "//run.googleapis.com/projects/eval-public/locations/us-central1/services/demo"
+    }
+  ]
+}

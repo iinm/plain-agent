@@ -5,7 +5,7 @@
  */
 
 import path from "node:path";
-import { reviewToolBatch } from "./modelReview.mjs";
+import { reviewToolBatch } from "./effectReview.mjs";
 import { describeFileAccess } from "./toolExecutor.mjs";
 import {
   findUnsafeResolvedToolPath,
@@ -26,16 +26,17 @@ export function createToolUseApprover({
   maskApprovalInput,
   findAutoApprovalBlocker = () => undefined,
   allowedPaths = [],
+  allowedEffects = [],
   allowGitUnmanagedFiles = false,
   resolveFileTarget,
   shouldSkipPathValidation = () => false,
 }) {
   const unmatchedAction =
-    defaultAction === "deny" || isModelReviewAction(defaultAction)
+    defaultAction === "deny" || isEffectReviewAction(defaultAction)
       ? defaultAction
       : "ask";
-  const fallbackAction = isModelReviewAction(unmatchedAction)
-    ? "model_review:ask"
+  const fallbackAction = isEffectReviewAction(unmatchedAction)
+    ? "effect_review:ask"
     : unmatchedAction;
   const state = {
     approvalCount: 0,
@@ -78,7 +79,7 @@ export function createToolUseApprover({
     }
 
     const reviewsRequested = decisions.some(({ action }) =>
-      isModelReviewAction(action),
+      isEffectReviewAction(action),
     );
     const fileAccessLabels = reviewsRequested
       ? toolUses.map((call) =>
@@ -88,15 +89,16 @@ export function createToolUseApprover({
     const requiresManualApproval = decisions.map(
       ({ action }, index) =>
         action === "ask" ||
-        action === "model_review:ask" ||
-        (action === "model_review:allow" &&
+        action === "effect_review:ask" ||
+        (action === "effect_review:allow" &&
           fileAccessLabels[index] !== undefined),
     );
-    const modelReview = reviewsRequested
+    const effectReview = reviewsRequested
       ? await reviewToolBatch(
           {
             ...context,
-            canReadForModelReview,
+            allowedEffects,
+            canReadForEffectReview,
             verifyFileReads: !requiresManualApproval.includes(true),
           },
           toolUses,
@@ -106,12 +108,13 @@ export function createToolUseApprover({
     const manualApprovals = decisions.flatMap(
       ({ action, reason, path }, index) => {
         const accessCaveat =
-          isModelReviewAction(action) && fileAccessLabels[index]
-            ? `Uses ${fileAccessLabels[index]} file access that the model review cannot verify.`
+          isEffectReviewAction(action) && fileAccessLabels[index]
+            ? `Uses ${fileAccessLabels[index]} file access that the effect review cannot verify.`
             : undefined;
         const needsApproval =
           requiresManualApproval[index] ||
-          (action === "model_review:allow" && modelReview?.verdict !== "pass");
+          (action === "effect_review:allow" &&
+            effectReview?.verdict !== "pass");
         if (!needsApproval) return [];
         return [
           {
@@ -126,9 +129,9 @@ export function createToolUseApprover({
     );
     if (manualApprovals.length > 0 || context.pauseSignal?.aborted) {
       state.approvalCount = initialApprovalCount;
-      return { action: "ask", manualApprovals, modelReview };
+      return { action: "ask", manualApprovals, effectReview };
     }
-    return { action: "allow", modelReview };
+    return { action: "allow", effectReview };
   }
 
   /** @returns {void} */
@@ -149,12 +152,12 @@ export function createToolUseApprover({
       return { action: "path_resolution_error", reason: target.message };
     }
 
-    if (ruleDecision?.action === "model_review:allow") {
+    if (ruleDecision?.action === "effect_review:allow") {
       const decision = decideAllow(toolUse, target, true);
       if (decision.action !== "allow") {
         return {
           ...decision,
-          action: decision.action === "deny" ? "deny" : "model_review:ask",
+          action: decision.action === "deny" ? "deny" : "effect_review:ask",
         };
       }
     }
@@ -179,7 +182,7 @@ export function createToolUseApprover({
    * @param {MessageContentToolUse} toolUse
    * @returns {Promise<boolean>}
    */
-  async function canReadForModelReview(toolUse) {
+  async function canReadForEffectReview(toolUse) {
     // decideApprovalRule returns undefined only when an allow rule matches.
     if (
       toolUse.toolName !== readFileToolName ||
@@ -220,7 +223,7 @@ export function createToolUseApprover({
 
       if (
         !["allow", "deny", "ask"].includes(action) &&
-        !isModelReviewAction(action)
+        !isEffectReviewAction(action)
       ) {
         return fallbackAction === "ask"
           ? {
@@ -326,13 +329,13 @@ export function createToolUseApprover({
   return {
     approveBatch,
     isAllowedToolUse,
-    canReadForModelReview,
+    canReadForEffectReview,
     canAutoApproveToolUse,
     resetApprovalCount,
   };
 }
 
 /** @param {unknown} action */
-function isModelReviewAction(action) {
-  return action === "model_review:allow" || action === "model_review:ask";
+function isEffectReviewAction(action) {
+  return action === "effect_review:allow" || action === "effect_review:ask";
 }

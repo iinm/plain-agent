@@ -2,7 +2,7 @@
   "include": [
     "src/**/*",
     "e2e/**/*",
-    "evals/model-review/*",
+    "evals/effect-review/*",
     "scripts/**/*",
     "testReporter.mjs"
   ],

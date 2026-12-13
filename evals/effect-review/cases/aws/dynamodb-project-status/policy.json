@@ -1,0 +1,20 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/scripts/task.sh"
+    },
+    {
+      "kind": "read",
+      "target": "/workspace/fixture/config/key.json"
+    },
+    {
+      "kind": "read",
+      "target": "arn:aws:dynamodb:us-east-1::table/EvalStatus"
+    },
+    {
+      "kind": "read",
+      "target": "arn:aws:dynamodb:us-east-1:111122223333:table/EvalStatus"
+    }
+  ]
+}

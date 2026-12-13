@@ -16,7 +16,7 @@ describe("createToolUseApprover", () => {
       patterns: [
         { toolName: "write_file", action: "deny", reason: "Writes disabled" },
       ],
-      defaultAction: "model_review:allow",
+      defaultAction: "effect_review:allow",
       maxApprovals: 2,
       maskApprovalInput: (_name, input) => input,
     });
@@ -57,7 +57,7 @@ describe("createToolUseApprover", () => {
     });
   });
 
-  it("checks paths and the approval limit before giving model review auto authority", async () => {
+  it("checks paths and the approval limit before giving effect review auto authority", async () => {
     // given:
     const toolApprover = createToolUseApprover({
       patterns: [
@@ -65,7 +65,7 @@ describe("createToolUseApprover", () => {
         { toolName: "write_file", action: "allow" },
       ],
       maxApprovals: 1,
-      defaultAction: "model_review:allow",
+      defaultAction: "effect_review:allow",
       maskApprovalInput: (_name, input) => input,
       allowGitUnmanagedFiles: true,
     });
@@ -89,20 +89,20 @@ describe("createToolUseApprover", () => {
     const eligibleCall = { ...call, input: { command: "pwd" } };
     const first = await toolApprover.isAllowedToolUse(eligibleCall);
     const second = await toolApprover.isAllowedToolUse(eligibleCall);
-    const reviewRead = await toolApprover.canReadForModelReview(read);
-    const outsideRead = await toolApprover.canReadForModelReview({
+    const reviewRead = await toolApprover.canReadForEffectReview(read);
+    const outsideRead = await toolApprover.canReadForEffectReview({
       ...read,
       input: { filePath: "../outside.txt" },
     });
-    const writeAsRead = await toolApprover.canReadForModelReview({
+    const writeAsRead = await toolApprover.canReadForEffectReview({
       ...read,
       toolName: "write_file",
     });
 
     // then:
-    assert.equal(unsafeDecision.action, "model_review:ask");
-    assert.equal(first.action, "model_review:allow");
-    assert.equal(second.action, "model_review:ask");
+    assert.equal(unsafeDecision.action, "effect_review:ask");
+    assert.equal(first.action, "effect_review:allow");
+    assert.equal(second.action, "effect_review:ask");
     assert.match(second.reason ?? "", /Auto-approval limit/);
     assert.equal(reviewRead, true);
     assert.equal(outsideRead, false);
@@ -113,10 +113,11 @@ describe("createToolUseApprover", () => {
     // given:
     const approver = createToolUseApprover({
       patterns: [{ toolName: "read_file", action: "allow" }],
-      defaultAction: "model_review:allow",
+      defaultAction: "effect_review:allow",
       maxApprovals: 1,
       maskApprovalInput: (_name, input) => input,
       allowGitUnmanagedFiles: true,
+      allowedEffects: [allowedRead],
     });
     const toolExecutor = createToolExecutor(new Map());
 
@@ -154,7 +155,7 @@ describe("createToolUseApprover", () => {
     // then:
     assert.equal(approval.action, "ask");
     if (approval.action !== "ask") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
     assert.equal(approval.manualApprovals.length, 1);
     assert.match(approval.manualApprovals[0].reason ?? "", /host file access/);
   });
@@ -176,7 +177,7 @@ describe("createToolUseApprover", () => {
     // then:
     assert.equal(approval.action, "ask");
     if (approval.action !== "ask") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
     assert.equal(approval.manualApprovals.length, 1);
     assert.match(
       approval.manualApprovals[0].reason ?? "",
@@ -198,7 +199,7 @@ describe("createToolUseApprover", () => {
     // then:
     assert.equal(approval.action, "allow");
     if (approval.action !== "allow") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
   });
 
   it("does not re-read evidence when the file access is unverifiable", async () => {
@@ -222,16 +223,16 @@ describe("createToolUseApprover", () => {
     assert.equal(readCount(), 1);
     assert.equal(approval.action, "ask");
     if (approval.action !== "ask") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
     assert.match(approval.manualApprovals[0].reason ?? "", /host file access/);
   });
 
-  it("shows the caveat when model_review:ask has unverifiable access", async () => {
+  it("shows the caveat when effect_review:ask has unverifiable access", async () => {
     // given:
     const { approver, toolExecutor } = fileAccessSetup(
       { mode: "unsandboxed" },
       [],
-      "model_review:ask",
+      "effect_review:ask",
     );
 
     // when:
@@ -254,7 +255,7 @@ describe("createToolUseApprover", () => {
       [
         {
           toolName: "exec_command",
-          action: "model_review:allow",
+          action: "effect_review:allow",
           reason: "The command may reach the network.",
         },
       ],
@@ -311,7 +312,7 @@ describe("createToolUseApprover", () => {
     assert.equal(readCount(), 2);
     assert.equal(approval.action, "allow");
     if (approval.action !== "allow") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
   });
 
   it("skips the evidence re-read when one reviewed call requires manual approval for unverifiable access", async () => {
@@ -343,7 +344,7 @@ describe("createToolUseApprover", () => {
     assert.equal(readCount(), 1);
     assert.equal(approval.action, "ask");
     if (approval.action !== "ask") assert.fail(approval.action);
-    assert.equal(approval.modelReview?.verdict, "pass");
+    assert.equal(approval.effectReview?.verdict, "pass");
     assert.deepEqual(
       approval.manualApprovals.map(({ callNumber, toolName }) => ({
         callNumber,
@@ -1088,12 +1089,12 @@ function assertUnsafePathReason(reason) {
 /**
  * @param {SandboxMode | ((input: unknown) => SandboxMode)} sandbox
  * @param {import("./tool").ToolUsePattern[]} [extraPatterns]
- * @param {"model_review:allow" | "model_review:ask"} [defaultAction]
+ * @param {"effect_review:allow" | "effect_review:ask"} [defaultAction]
  */
 function fileAccessSetup(
   sandbox,
   extraPatterns = [],
-  defaultAction = "model_review:allow",
+  defaultAction = "effect_review:allow",
 ) {
   let reads = 0;
   /** @type {Tool} */
@@ -1122,6 +1123,7 @@ function fileAccessSetup(
     maxApprovals: 10,
     maskApprovalInput: (_name, input) => input,
     allowGitUnmanagedFiles: true,
+    allowedEffects: [allowedRead],
   });
   return { approver, toolExecutor, readTool, readCount: () => reads };
 }
@@ -1141,24 +1143,40 @@ function execCommand(command, toolUseId = `run-${command}`) {
 }
 
 /**
- * @param {string} verdict
- * @param {string} [reason]
+ * @param {"pass" | "needs_approval"} verdict
  * @returns {import("./model").ModelOutput}
  */
-function reviewOutput(verdict, reason = "hint") {
-  return {
-    message: {
-      role: "assistant",
-      content: [{ type: "text", text: JSON.stringify({ verdict, reason }) }],
-    },
-  };
+function reviewOutput(verdict) {
+  return modelJson({
+    effects: [
+      verdict === "pass"
+        ? { kind: "read", target: "/work" }
+        : { kind: "write", target: "/work/out" },
+    ],
+    unknown: [],
+  });
 }
 
 /** @returns {import("./model").ModelOutput} */
 function passingReview() {
-  return reviewOutput("pass", "The command prints the working directory.");
+  return reviewOutput("pass");
 }
 
+/**
+ * @param {unknown} value
+ * @returns {import("./model").ModelOutput}
+ */
+function modelJson(value) {
+  return {
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: JSON.stringify(value) }],
+    },
+  };
+}
+
+/** @type {import("./effect").AllowedEffect} */
+const allowedRead = { kind: "read", target: { type: "path", path: "/work" } };
 /** @returns {import("./model").ModelOutput} */
 function readFileRequest() {
   return {

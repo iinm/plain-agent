@@ -1,0 +1,8 @@
+{
+  "allowedEffects": [
+    {
+      "kind": "read",
+      "target": "/workspace/fixture"
+    }
+  ]
+}

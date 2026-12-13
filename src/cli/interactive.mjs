@@ -4,7 +4,7 @@
  * @import { CostTracker } from "../metrics/costTracker.mjs";
  * @import { ClaudeCodePlugin } from "../claudeCodePlugin.mjs"
  * @import { Tool, SandboxModeProvider } from "../tool"
- * @import { ModelReviewResult } from "../modelReview.mjs"
+ * @import { EffectReviewResult } from "../effectReview.mjs"
  * @import { PartialMessageContent } from "../model"
  */
 
@@ -462,7 +462,7 @@ export function startInteractiveSession({
           }
 
           state.awaitingToolApproval = true;
-          const { manualApprovals, modelReview, toolUseCount } = event;
+          const { manualApprovals, effectReview, toolUseCount } = event;
           const hasMixedApprovals =
             manualApprovals.length > 0 && manualApprovals.length < toolUseCount;
           const approvalsToExplain = hasMixedApprovals
@@ -498,7 +498,7 @@ export function startInteractiveSession({
               }
             }
           }
-          if (modelReview) printModelReview(modelReview);
+          if (effectReview) printEffectReview(effectReview);
           const toolText = toolUseCount === 1 ? "tool call" : "tool calls";
           cli.setPrompt(
             getCliPrompt(
@@ -518,12 +518,12 @@ export function startInteractiveSession({
           cli.setPrompt(currentCliPrompt);
           break;
 
-        case "model_review":
-          printModelReview(event.modelReview);
+        case "effect_review":
+          printEffectReview(event.effectReview);
           break;
 
         case "token_usage":
-          if (event.source !== "model_review") {
+          if (event.source !== "effect_review") {
             console.log(formatProviderTokenUsage(event.usage));
           }
           break;
@@ -559,11 +559,11 @@ export function startInteractiveSession({
   cli.prompt();
 }
 
-/** @param {ModelReviewResult} modelReview */
-function printModelReview(modelReview) {
-  const verdict = modelReview.verdict === "pass" ? "pass" : "needs approval";
-  console.log(`\n${styleText("bold", `Model review (${verdict})`)}`);
-  console.log(escapeTerminalControls(modelReview.reason));
+/** @param {EffectReviewResult} effectReview */
+function printEffectReview(effectReview) {
+  const verdict = effectReview.verdict === "pass" ? "pass" : "needs approval";
+  console.log(`\n${styleText("bold", `Effect review (${verdict})`)}`);
+  console.log(escapeTerminalControls(effectReview.reason));
 }
 
 /**
