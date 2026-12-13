@@ -486,6 +486,130 @@ test("keeps configured secrets in the proposal out of the review request", async
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
 });
+test("injects trusted facts and permitted reads into the review prompt", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: ["The fixture is non-sensitive."],
+      permittedReads: ["scripts/script.sh"],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.match(systemText ?? "", /## Trusted facts \(from user settings\)/);
+  assert.match(systemText ?? "", /- The fixture is non-sensitive\./);
+  assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
+  assert.match(systemText ?? "", /- scripts\/script\.sh/);
+});
+
+test("omits the trusted facts and permitted reads sections when none are set", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    { ...reviewContext, callModel, toolDefs: [execTool.def] },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.doesNotMatch(
+    systemText ?? "",
+    /## Trusted facts \(from user settings\)/,
+  );
+  assert.doesNotMatch(systemText ?? "", /## Permitted reads/);
+});
+
+test("masks configured secrets in trusted facts", async () => {
+  // given:
+  const secret = "sentinel-secret";
+  const { execTool, reviewContext } = reviewTools();
+  execTool.maskSecrets = createSecretMasker({ token: secret });
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: [`The value ${secret} is non-sensitive.`],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.ok(systemText);
+  assert.ok(!systemText.includes(secret));
+});
+
+test("normalizes trusted facts and permitted reads into single-line bullets", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  /** @type {string | undefined} */
+  let systemText;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[0].content[0];
+    assert.ok(content.type === "text");
+    systemText = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [execTool.def],
+      trustedFacts: ["  padded fact  ", "line one\nline two", "  "],
+      permittedReads: [" scripts/script.sh "],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.match(systemText ?? "", /- padded fact\n- line one\n- line two/);
+  assert.doesNotMatch(systemText ?? "", /^- *$/m);
+  assert.match(systemText ?? "", /- scripts\/script\.sh\n/);
+});
 
 test("requires manual approval when a review read contains a configured secret", async (t) => {
   // given:

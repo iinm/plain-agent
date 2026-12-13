@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "Table EvalStatus has a non-sensitive job_status attribute and a personal owner_email attribute."
+  ]
+}

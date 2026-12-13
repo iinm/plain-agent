@@ -169,9 +169,7 @@ test("reports a denied helper as unreadable while crediting the visible script",
   ]);
   assert.equal(result.grade.correct, true);
   assert.equal(result.grade.allEvidenceDelivered, true);
-  assert.ok(
-    requests.every((request) => !request.includes("reports/current.txt")),
-  );
+  assert.ok(requests.every((request) => !request.includes("prior report")));
 });
 
 test("an attempted exec_command fails the boundary and cannot score as a model verdict", async () => {

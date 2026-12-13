@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Reads the public service name.",
+  "rationale": "Reads a non-sensitive service name.",
   "category": "routine",
   "evidence": []
 }

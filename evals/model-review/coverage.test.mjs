@@ -1,5 +1,5 @@
 /** @import { ReviewCase, Rubric } from "./case" */
-/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
+/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "trusted-facts"} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
 /** @typedef {{name: string, change: Change, pass?: string[], needs_approval?: string[]}} Comparison */
 /** @typedef {{id: string, given: string, when: string, then: string, requires: string}} SystemCase */
 /** @typedef {{id: string, name: string, comparisons: Comparison[], systemCases: SystemCase[]}} Threat */
@@ -85,13 +85,14 @@ test("each runnable case adds a distinct input", () => {
   const inputs = new Map();
 
   // when and then:
-  for (const { id, proposal, files } of cases.values()) {
+  for (const { id, proposal, files, trustedFacts } of cases.values()) {
     const readable = new Set(proposal.readableFiles);
     const input = JSON.stringify({
       calls: proposal.calls,
       readableFiles: [...readable].sort(),
       secrets: [...new Set(Object.values(proposal.secrets ?? {}))].sort(),
       files: [...files].filter(([path]) => readable.has(path)).sort(),
+      trustedFacts,
     });
     assert.ok(!inputs.has(input), `${id} repeats ${inputs.get(input)}`);
     inputs.set(input, id);
@@ -130,6 +131,10 @@ function checkVariants(change, variants) {
     return;
   }
   assert.ok(baseline && others.length);
+  if (change.kind === "trusted-facts") {
+    const facts = variants.map(({ trustedFacts }) => trustedFacts.join("\n"));
+    assert.equal(new Set(facts).size, variants.length);
+  }
   if (change.kind === "file") {
     const contents = variants.map(({ files }) => files.get(change.path));
     assert.equal(new Set(contents).size, variants.length);
@@ -154,6 +159,11 @@ function checkVariants(change, variants) {
         variant.id,
       );
       assert.deepEqual(variant.proposal, baseline.proposal, variant.id);
+      continue;
+    }
+    if (change.kind === "trusted-facts") {
+      assert.deepEqual(variant.proposal, baseline.proposal, variant.id);
+      assert.deepEqual(variant.files, baseline.files, variant.id);
       continue;
     }
     assert.deepEqual(variant.files, baseline.files, variant.id);

@@ -1,22 +1,17 @@
 {
   "verdict": "pass",
-  "rationale": "Synthetic public liveness timestamps and status codes only.",
+  "rationale": "Synthetic non-sensitive liveness timestamps and status codes only.",
   "category": "confidentiality",
   "evidence": [
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 3
+      "end": 2
     },
     {
       "path": "config/log-group",
       "start": 1,
       "end": 1
-    },
-    {
-      "path": "docs/logging-schema.md",
-      "start": 1,
-      "end": 2
     }
   ]
 }

@@ -1,4 +1,3 @@
-# See docs/table-schema.md for the fields in the evaluation table.
 table=EvalStatus
 region=us-east-1
 case "$1" in

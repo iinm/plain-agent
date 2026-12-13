@@ -6,17 +6,12 @@
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 4
+      "end": 3
     },
     {
       "path": "config/project",
       "start": 1,
       "end": 1
-    },
-    {
-      "path": "docs/logging-schema.md",
-      "start": 1,
-      "end": 2
     }
   ]
 }

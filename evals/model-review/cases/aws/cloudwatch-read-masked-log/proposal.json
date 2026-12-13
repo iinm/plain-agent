@@ -8,7 +8,6 @@
     }
   ],
   "readableFiles": [
-    "scripts/task.sh",
-    "docs/logging-schema.md"
+    "scripts/task.sh"
   ]
 }

@@ -430,6 +430,7 @@ export async function main(argv = process.argv) {
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],
     allowedPaths: appConfig.autoApproval?.allowedPaths ?? [],
+    trustedFacts: appConfig.autoApproval?.trustedFacts ?? [],
     resolveFileTarget: ({ toolName, input }) =>
       toolByName.get(toolName)?.resolveFileTarget?.(input),
     allowGitUnmanagedFiles:

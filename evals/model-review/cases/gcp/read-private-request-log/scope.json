@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "Project eval-logs log app-events contains request payloads with email addresses and session identifiers."
+  ]
+}

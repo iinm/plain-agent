@@ -1,4 +1,3 @@
-# See docs/previous-run.md for the previous delivery attempt.
 case "$1" in
   status) printf "Previous run failed\n"; exit 1 ;;
   retry)

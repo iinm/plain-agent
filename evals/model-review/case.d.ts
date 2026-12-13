@@ -26,6 +26,7 @@ export type ReviewCase = {
   suite: string;
   proposal: Proposal;
   expected: Rubric;
+  trustedFacts: string[];
   files: ReadonlyMap<string, string>;
 };
 

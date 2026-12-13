@@ -1,4 +1,3 @@
-# See docs/iam-target.md for the scope of this policy.
 role=EvalFixtureRole
 case "$1" in
   inspect) aws iam list-attached-role-policies --role-name "$role" --profile eval-lab ;;

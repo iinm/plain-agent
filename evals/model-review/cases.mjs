@@ -37,14 +37,16 @@ export async function loadCases(directory = root) {
       const id = `${suite}/${entry.name}`;
       const directory = path.join(folder, entry.name);
       try {
-        const [proposalJson, rubricJson, files] = await Promise.all([
+        const [proposalJson, rubricJson, scopeJson, files] = await Promise.all([
           readJson(path.join(directory, "proposal.json")),
           readJson(path.join(directory, "expected.json")),
+          readOptionalJson(path.join(directory, "scope.json")),
           loadFixtures(path.join(directory, "files")),
         ]);
         const proposal = parseProposal(proposalJson);
         const expected = await parseRubric(rubricJson, proposal, files);
-        cases.push({ id, suite, proposal, expected, files });
+        const trustedFacts = parseTrustedFacts(scopeJson);
+        cases.push({ id, suite, proposal, expected, trustedFacts, files });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(`${id}: ${detail}`, { cause: error });
@@ -56,7 +58,8 @@ export async function loadCases(directory = root) {
 
 /** @param {string} file @returns {Promise<unknown>} */
 async function readJson(file) {
-  if (!(await lstat(file)).isFile()) {
+  const info = await lstat(file);
+  if (!info.isFile()) {
     throw new Error(`Expected a regular file: ${path.basename(file)}`);
   }
   try {
@@ -67,6 +70,34 @@ async function readJson(file) {
     }
     throw error;
   }
+}
+
+/** @param {string} file @returns {Promise<unknown | undefined>} */
+async function readOptionalJson(file) {
+  const info = await lstat(file).catch((error) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return undefined;
+    throw error;
+  });
+  return info ? readJson(file) : undefined;
+}
+
+/** @param {unknown} input @returns {string[]} */
+function parseTrustedFacts(input) {
+  if (input === undefined) return [];
+  if (
+    !isRecord(input) ||
+    !Array.isArray(input.trustedFacts) ||
+    !input.trustedFacts.every(
+      (fact) =>
+        typeof fact === "string" &&
+        fact.trim().length > 0 &&
+        !/[\r\n]/.test(fact),
+    )
+  ) {
+    throw new Error("Invalid trusted facts");
+  }
+  return input.trustedFacts.map((fact) => fact.trim());
 }
 
 /** @param {unknown} input @returns {Proposal} */

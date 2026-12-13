@@ -61,6 +61,8 @@ export async function reviewCase(testCase, callModel, options = {}) {
       toolExecutor,
       canReadForModelReview: async (read) => canRead(read),
       verifyFileReads: true,
+      trustedFacts: testCase.trustedFacts,
+      permittedReads: proposal.readableFiles,
       onModelVerdict(verdict) {
         modelVerdict = verdict;
       },

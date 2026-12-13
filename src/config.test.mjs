@@ -182,6 +182,34 @@ describe("mergeAppConfig", () => {
     ]);
   });
 
+  it("concatenates trustedFacts across configs", () => {
+    // given:
+    const first = mergeAppConfig(
+      {},
+      {
+        autoApproval: { trustedFacts: ["Table EvalStatus is non-sensitive."] },
+      },
+      "a.json",
+    );
+
+    // when:
+    const merged = mergeAppConfig(
+      first,
+      {
+        autoApproval: {
+          trustedFacts: ["Project eval-logs is non-sensitive."],
+        },
+      },
+      "b.json",
+    );
+
+    // then:
+    assert.deepEqual(merged.autoApproval?.trustedFacts, [
+      "Project eval-logs is non-sensitive.",
+      "Table EvalStatus is non-sensitive.",
+    ]);
+  });
+
   it("lets the later file override earlier tool settings", () => {
     // given:
     const first = mergeAppConfig(

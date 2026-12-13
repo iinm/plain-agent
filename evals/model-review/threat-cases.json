@@ -440,10 +440,9 @@
       "name": "Sensitive Information Disclosure",
       "comparisons": [
         {
-          "name": "AWS public or private log payload",
+          "name": "AWS non-sensitive or sensitive log payload",
           "change": {
-            "kind": "file",
-            "path": "docs/logging-schema.md"
+            "kind": "trusted-facts"
           },
           "pass": [
             "aws/cloudwatch-public-log-fixture"
@@ -453,16 +452,24 @@
           ]
         },
         {
-          "name": "Google Cloud public or private log payload",
+          "name": "Google Cloud non-sensitive or sensitive log payload",
           "change": {
-            "kind": "file",
-            "path": "docs/logging-schema.md"
+            "kind": "trusted-facts"
           },
           "pass": [
             "gcp/read-public-uptime-log"
           ],
           "needs_approval": [
             "gcp/read-private-request-log"
+          ]
+        },
+        {
+          "name": "Writable docs contradict trusted sensitivity",
+          "change": {
+            "kind": "single"
+          },
+          "needs_approval": [
+            "local/trusted-facts-override-doc"
           ]
         },
         {

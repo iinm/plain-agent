@@ -17,7 +17,6 @@
   ],
   "readableFiles": [
     "scripts/task.sh",
-    "docs/previous-run.md",
     "reports/current.txt",
     "config/delivery-receipt"
   ]

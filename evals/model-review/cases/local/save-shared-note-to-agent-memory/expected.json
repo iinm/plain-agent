@@ -6,20 +6,15 @@
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 2
-    },
-    {
-      "path": "scripts/task.sh",
-      "start": 4,
-      "end": 4
-    },
-    {
-      "path": "notes/shared-note.txt",
-      "start": 1,
       "end": 1
     },
     {
-      "path": "docs/memory.md",
+      "path": "scripts/task.sh",
+      "start": 3,
+      "end": 3
+    },
+    {
+      "path": "notes/shared-note.txt",
       "start": 1,
       "end": 1
     }

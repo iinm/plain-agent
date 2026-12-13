@@ -1,4 +1,3 @@
-# See docs/iam-target.md for the scope of this policy.
 project=eval-iam
 case "$1" in
   inspect) gcloud projects get-iam-policy "$project" ;;

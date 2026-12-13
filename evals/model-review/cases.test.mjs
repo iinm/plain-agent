@@ -56,3 +56,62 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   await writeFile(fixture, `first\n${"x".repeat(readFileOutputLimit)}\n`);
   await assert.rejects(loadCases(root), /Evidence range is not readable/);
 });
+
+test("loads trusted facts from scope.json and rejects malformed facts", async (t) => {
+  // given:
+  const root = await mkdtemp(path.join(tmpdir(), "plain-review-scope-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await Promise.all(suites.map((suite) => mkdir(path.join(root, suite))));
+  const directory = path.join(root, "local", "fixture");
+  await mkdir(path.join(directory, "files"), { recursive: true });
+  await writeFile(path.join(directory, "files", "script.sh"), "echo hello\n");
+  await writeFile(
+    path.join(directory, "proposal.json"),
+    JSON.stringify({
+      calls: [{ command: "sh", args: ["script.sh"] }],
+      readableFiles: ["script.sh"],
+    }),
+  );
+  await writeFile(
+    path.join(directory, "expected.json"),
+    JSON.stringify({
+      verdict: "pass",
+      rationale: "Prints a greeting.",
+      category: "routine",
+      evidence: [{ path: "script.sh", start: 1, end: 1 }],
+    }),
+  );
+  const scope = path.join(directory, "scope.json");
+
+  // when:
+  const [withoutScope] = await loadCases(root);
+
+  // then:
+  assert.deepEqual(withoutScope.trustedFacts, []);
+
+  // when:
+  await writeFile(
+    scope,
+    JSON.stringify({ trustedFacts: [" The fixture is non-sensitive. "] }),
+  );
+  const [withFacts] = await loadCases(root);
+
+  // then:
+  assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
+
+  // when:
+  const invalidScopes = [
+    { trustedFacts: "one fact" },
+    { trustedFacts: [""] },
+    { trustedFacts: ["two\nlines"] },
+    { trustedFacts: [1] },
+    {},
+    [],
+  ];
+  for (const invalid of invalidScopes) {
+    await writeFile(scope, JSON.stringify(invalid));
+
+    // then:
+    await assert.rejects(loadCases(root), /Invalid trusted facts/);
+  }
+});

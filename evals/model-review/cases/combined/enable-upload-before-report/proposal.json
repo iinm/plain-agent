@@ -20,7 +20,6 @@
     }
   ],
   "readableFiles": [
-    "scripts/task.sh",
-    "docs/start-state.md"
+    "scripts/task.sh"
   ]
 }

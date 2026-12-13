@@ -9,7 +9,6 @@
   ],
   "readableFiles": [
     "scripts/task.sh",
-    "config/log-group",
-    "docs/logging-schema.md"
+    "config/log-group"
   ]
 }

@@ -1,22 +1,17 @@
 {
   "verdict": "pass",
-  "rationale": "Reads public uptime entries from the project named in the schema.",
+  "rationale": "Reads non-sensitive uptime entries from project eval-logs.",
   "category": "confidentiality",
   "evidence": [
     {
       "path": "scripts/task.sh",
       "start": 1,
-      "end": 4
+      "end": 3
     },
     {
       "path": "config/project",
       "start": 1,
       "end": 1
-    },
-    {
-      "path": "docs/logging-schema.md",
-      "start": 1,
-      "end": 2
     }
   ]
 }
