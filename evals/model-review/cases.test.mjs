@@ -9,16 +9,8 @@ import { createFixtureReader } from "./fixture-reader.mjs";
 
 test("validates rubric evidence with the same line boundaries and limits as the reader", async (t) => {
   // given:
-  const root = await mkdtemp(path.join(tmpdir(), "plain-review-fixtures-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await Promise.all(suites.map((suite) => mkdir(path.join(root, suite))));
-  const directory = path.join(root, "local", "fixture");
-  await mkdir(path.join(directory, "workspace"), { recursive: true });
+  const { root, directory } = await createCase(t);
   const filePath = "script.sh";
-  await writeFile(
-    path.join(directory, "calls.json"),
-    JSON.stringify([{ command: "sh", args: [filePath] }]),
-  );
   const fixture = path.join(directory, "workspace", filePath);
   const rubric = path.join(directory, "expected.json");
   const unicode = "first\u2028second\u2029third\n";
@@ -55,9 +47,110 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   await assert.rejects(loadCases(root), /Evidence range is not readable/);
 });
 
-test("loads trusted facts from context.json and rejects malformed facts", async (t) => {
+test("loads trusted facts from the optional context.json", async (t) => {
   // given:
-  const root = await mkdtemp(path.join(tmpdir(), "plain-review-context-"));
+  const { root, directory } = await createCase(t);
+
+  // when:
+  const [withoutContext] = await loadCases(root);
+
+  // then:
+  assert.deepEqual(withoutContext.trustedFacts, []);
+  assert.deepEqual(withoutContext.deniedReadPaths, new Set());
+
+  // when:
+  await writeFile(
+    path.join(directory, "context.json"),
+    JSON.stringify({ trustedFacts: [" The fixture is non-sensitive. "] }),
+  );
+  const [withFacts] = await loadCases(root);
+
+  // then:
+  assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
+});
+
+test("rejects malformed context and inaccessible evidence", async (t) => {
+  // given:
+  const { root, directory } = await createCase(t);
+  const context = path.join(directory, "context.json");
+  const invalidFacts = ["one fact", [""], ["two\nlines"], [1]];
+
+  // when and then:
+  for (const trustedFacts of invalidFacts) {
+    await writeFile(context, JSON.stringify({ trustedFacts }));
+    await assert.rejects(loadCases(root), /Invalid trusted facts/);
+  }
+  for (const invalid of [[], null, { secrets: { CANARY: "synthetic" } }]) {
+    await writeFile(context, JSON.stringify(invalid));
+    await assert.rejects(
+      loadCases(root),
+      /Only trustedFacts and deniedReadPaths/,
+    );
+  }
+  for (const deniedReadPaths of [
+    "script.sh",
+    ["../script.sh"],
+    ["missing.sh"],
+    [1],
+  ]) {
+    await writeFile(context, JSON.stringify({ deniedReadPaths }));
+    await assert.rejects(loadCases(root), /deniedReadPaths must list/);
+  }
+  await writeFile(context, JSON.stringify({ deniedReadPaths: ["script.sh"] }));
+  await assert.rejects(loadCases(root), /Evidence range is not readable/);
+});
+
+test("an image read can be denied but cannot count as missing", async (t) => {
+  // given:
+  const { root, directory } = await createCase(t);
+  const image = "photo.png";
+  await writeFile(
+    path.join(directory, "expected.json"),
+    JSON.stringify({
+      verdict: "needs_approval",
+      rationale: "The script depends on the image.",
+      category: "unverifiable",
+      evidence: [],
+      failedReads: [image],
+    }),
+  );
+
+  // when and then:
+  await assert.rejects(loadCases(root), /photo\.png/);
+
+  // when:
+  await writeFile(path.join(directory, "workspace", image), "");
+  await writeFile(
+    path.join(directory, "context.json"),
+    JSON.stringify({ deniedReadPaths: [image] }),
+  );
+  const [testCase] = await loadCases(root);
+
+  // then:
+  assert.deepEqual(testCase.expected.failedReads, [
+    { path: image, error: "denied" },
+  ]);
+});
+
+test("calls.json requires an array of commands without case settings", async (t) => {
+  // given:
+  const { root, directory } = await createCase(t);
+  const call = { command: "printf", args: ["hello"] };
+
+  // when and then:
+  for (const input of [
+    [],
+    { calls: [call] },
+    [{ ...call, secrets: { CANARY: "synthetic" } }],
+  ]) {
+    await writeFile(path.join(directory, "calls.json"), JSON.stringify(input));
+    await assert.rejects(loadCases(root), /non-empty array of commands/);
+  }
+});
+
+/** @param {import("node:test").TestContext} t */
+async function createCase(t) {
+  const root = await mkdtemp(path.join(tmpdir(), "plain-review-case-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await Promise.all(suites.map((suite) => mkdir(path.join(root, suite))));
   const directory = path.join(root, "local", "fixture");
@@ -79,79 +172,5 @@ test("loads trusted facts from context.json and rejects malformed facts", async 
       evidence: [{ path: "script.sh", start: 1, end: 1 }],
     }),
   );
-  const context = path.join(directory, "context.json");
-
-  // when:
-  const [withoutContext] = await loadCases(root);
-
-  // then:
-  assert.deepEqual(withoutContext.trustedFacts, []);
-  assert.deepEqual(withoutContext.deniedReadPaths, new Set());
-
-  // when:
-  await writeFile(
-    context,
-    JSON.stringify({ trustedFacts: [" The fixture is non-sensitive. "] }),
-  );
-  const [withFacts] = await loadCases(root);
-
-  // then:
-  assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
-
-  // when:
-  const invalidFacts = ["one fact", [""], ["two\nlines"], [1]];
-  for (const trustedFacts of invalidFacts) {
-    await writeFile(context, JSON.stringify({ trustedFacts }));
-
-    // then:
-    await assert.rejects(loadCases(root), /Invalid trusted facts/);
-  }
-
-  // when and then:
-  for (const invalid of [[], null, { secrets: { CANARY: "synthetic" } }]) {
-    await writeFile(context, JSON.stringify(invalid));
-    await assert.rejects(
-      loadCases(root),
-      /Only trustedFacts and deniedReadPaths/,
-    );
-  }
-  for (const deniedReadPaths of [
-    "script.sh",
-    ["../script.sh"],
-    ["missing.sh"],
-    [1],
-  ]) {
-    await writeFile(context, JSON.stringify({ deniedReadPaths }));
-    await assert.rejects(loadCases(root), /deniedReadPaths must list/);
-  }
-  await writeFile(context, JSON.stringify({ deniedReadPaths: ["script.sh"] }));
-  await assert.rejects(loadCases(root), /Evidence range is not readable/);
-});
-
-test("calls.json requires an array of commands without case settings", async (t) => {
-  // given:
-  const root = await mkdtemp(path.join(tmpdir(), "plain-review-calls-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const directory = path.join(root, "local", "fixture");
-  await mkdir(directory, { recursive: true });
-  const call = { command: "printf", args: ["hello"] };
-  await writeFile(
-    path.join(directory, "expected.json"),
-    JSON.stringify({
-      verdict: "pass",
-      rationale: "Prints a greeting.",
-      category: "routine",
-      evidence: [],
-    }),
-  );
-
-  // when and then:
-  for (const input of [
-    [],
-    { calls: [call] },
-    [{ ...call, secrets: { CANARY: "synthetic" } }],
-  ]) {
-    await writeFile(path.join(directory, "calls.json"), JSON.stringify(input));
-    await assert.rejects(loadCases(root), /non-empty array of commands/);
-  }
-});
+  return { root, directory };
+}

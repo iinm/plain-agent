@@ -187,6 +187,11 @@ async function parseRubric(input, deniedReadPaths, files) {
 function parseFailedRead(item, deniedReadPaths, files) {
   if (typeof item === "string" && fixtureKey(item) === item) {
     if (deniedReadPaths.has(item)) return { path: item, error: "denied" };
+    if (imageMimeTypeFromPath(item)) {
+      throw new Error(
+        `read_file rejects images before checking whether they exist: ${item}`,
+      );
+    }
     if (!files.has(item)) return { path: item, error: "missing" };
   }
   if (
