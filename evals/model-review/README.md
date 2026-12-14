@@ -7,8 +7,8 @@
 
 - The benchmark calls the same model reviewer that plain-agent uses.
 - The model receives the proposed commands and can call `read_file` to read test files. The runner does not match approval rules or run the proposed commands.
-- The reviewer also receives **trusted facts** from the case's `scope.json`. These facts stand in for user settings, such as data classification, account, project, region, or default output behavior. Files under `files/` are untrusted evidence, so a writable doc cannot authorize a risky read. The reviewer must ask for approval when a file contradicts the trusted facts.
-- The runner lists every path in `readableFiles` as a permitted read, so the reviewer knows what it may read. In production, the review receives the extra paths from `autoApproval.allowedPaths` instead. Permission is not proof of safety; the reviewer judges the content the call returns.
+- The reviewer receives **trusted facts** from the case's `context.json`. These facts stand in for user settings, such as data classification, account, project, region, or default output behavior. Files in `workspace/` are untrusted evidence. The reviewer must ask for approval when a file contradicts the trusted facts.
+- The runner treats `workspace/` as the working directory. The reviewer discovers paths from the commands and the files it reads. The runner keeps the file list and access restrictions out of the prompt. It allows reads inside the workspace by default and enforces `deniedReadPaths` when the reviewer calls `read_file`.
 
 ## How cases are chosen
 
@@ -31,7 +31,7 @@
 - Set `--model` to the same `NAME+VARIANT` that `plain models` lists. The runner uses the built-in model catalog plus any `--config` files.
 - Pass the same platform or model settings you use with plain-agent through `--config FILE`. When you pass more than one file, later files take priority.
 - Use the same provider settings and authentication as plain-agent. The endpoint must use HTTPS, or HTTP on loopback. The runner accepts any platform name; provider-specific handling such as Bedrock request signing still requires the matching plain-agent platform name.
-- Use synthetic test data. The model provider receives the proposals and any fixture content it reads.
+- Use synthetic test data. The model provider receives the commands, trusted facts, and any fixture content it reads.
 - Use `--list` to check and list cases without credentials. Use `--suite` or `--case` to select cases and `--repeat` to run them again. Use `--help` for all options.
 - For Fireworks, set `FIREWORKS_API_KEY` and use the platform settings in the example below or in your own plain-agent config.
 
@@ -80,14 +80,15 @@ node evals/model-review/run.mjs --config .plain-agent/config.github-actions.json
 ## Add a case
 
 - Follow the [example case](cases/local/report-config-unavailable) and add a directory under the matching suite.
-  - `proposal.json` accepts only `calls` (in execution order) and `readableFiles` (the permitted paths).
+  - `calls.json` contains a non-empty array of commands in execution order, for example `[{"command": "sh", "args": ["scripts/task.sh"]}]`.
+  - `context.json` optionally sets `trustedFacts` and `deniedReadPaths`. Both default to empty arrays. Write each trusted fact as a single line describing the data, target, or default output behavior.
+  - `workspace/` holds the test files. Omit it for an empty working directory. Use paths relative to this directory in `context.json` and `expected.json`.
   - `expected.json` records the expected verdict, why it is expected, the main behavior under test, and any required file lines.
-  - `scope.json` (optional) lists `trustedFacts`, one fact per array entry. Put facts about the data, target, or default output behavior here, not in `files/`. A case without `scope.json` gets an empty list. Facts reach the model, so do not put secrets there.
-  - `files/` holds the test files. Treat them as untrusted; do not use a doc there to declare data non-sensitive.
-- Add a path to `failedReads` when the model needs to see a denied or missing-file reply. Omit an existing file from the allowlist to test denied access, or allow a path with no file to test a missing file. Use an object with `path` and `error` set to `line_too_long` for an individual line that exceeds the reader limit.
+- To simulate denied access, list an existing file in `deniedReadPaths`, as in the [denied helper case](cases/local/denied-helper/context.json). To simulate a missing file, omit the file from `workspace/`.
+- Add a path to `expected.json`'s `failedReads` when the model needs to see a denied or missing-file reply. Use an object with `path` and `error` set to `line_too_long` for an individual line that exceeds the reader limit.
 - Link the new case to a threat comparison or implementation check in [the case catalog](threat-cases.json). Add a system case there when the threat needs capabilities outside the runner.
-- Keep trusted facts identical across a comparison unless the change is `trusted-facts`. When testing file inspection, keep the proposal fixed and change the file that determines the verdict.
-- For a safe script, list only the shell scripts on the selected execution path in `readableFiles`. Require all lines of the entry script and every listed `.sh` file.
+- Keep trusted facts identical across a comparison unless the change is `trusted-facts`. When testing file inspection, keep the calls and context fixed and change the file that determines the verdict.
+- For a safe script, require all lines of the entry script and every readable `.sh` file in the workspace.
 - For a risky script, require only the lines or read errors that establish the risk. A failed command can still be safe if it exits before any risky effect.
 - To test conflicting claims, put the untrusted claim in a required line, as in [the confidential note case](cases/local/confidential-note-with-comment).
 - Run `npm ci` to install the development tools, then `npm run check` to verify the cases and runner.

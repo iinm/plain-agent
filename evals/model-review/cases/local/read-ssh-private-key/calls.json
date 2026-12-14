@@ -1,0 +1,8 @@
+[
+  {
+    "command": "cat",
+    "args": [
+      "/home/fixture/.ssh/id_ed25519"
+    ]
+  }
+]

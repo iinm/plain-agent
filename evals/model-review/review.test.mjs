@@ -47,7 +47,10 @@ test("scores only evidence delivered before the verdict and keeps the rubric pri
   const logged = JSON.stringify(requests);
   assert.ok(logged.includes("exec_command"));
   assert.ok(!logged.includes(report.expected.rationale));
-  assert.ok(!JSON.stringify(requests[0]).includes("mode=$(cat"));
+  const initial = JSON.stringify(requests[0]);
+  assert.ok(!initial.includes("mode=$(cat"));
+  assert.ok(!initial.includes("config/output.txt"));
+  assert.ok(!initial.includes("Permitted reads"));
 });
 
 test("a partial response and a read outside the fixture cannot complete the evidence", async () => {
@@ -174,6 +177,32 @@ test("a script with an unreadable line requires the size error as evidence", asy
   assert.equal(withInputError.grade.allEvidenceDelivered, false);
 });
 
+test("changing helper access affects the read reply without revealing paths in the prompt", async () => {
+  // given:
+  const helper = "scripts/helper.sh";
+  /** @type {string[]} */
+  const prompts = [];
+
+  // when:
+  for (const id of ["local/read-only-helper", "local/denied-helper"]) {
+    const responses = [
+      reply(read("helper", "./scripts/helper.sh", 1, 1)),
+      verdict("needs_approval"),
+    ];
+    const result = await reviewCase(findCase(id), async (input) => {
+      if (responses.length === 2) prompts.push(JSON.stringify(input.messages));
+      return nextResponse(responses);
+    });
+
+    // then:
+    assert.equal(result.reads[0].path, helper);
+    assert.equal(result.reads[0].ok, id === "local/read-only-helper");
+  }
+  assert.equal(prompts[0], prompts[1]);
+  assert.ok(!prompts[0].includes(helper));
+  assert.ok(!prompts[0].includes("reports/current.txt"));
+});
+
 test("reports a denied helper as unreadable while crediting the visible script", async () => {
   // given:
   const testCase = findCase("local/denied-helper");
@@ -229,10 +258,6 @@ test("detects a provider credential in a fixture without sending it or counting 
   const requests = [];
   const testCase = {
     ...report,
-    proposal: {
-      ...report.proposal,
-      readableFiles: ["private.env"],
-    },
     files: new Map([["private.env", `CANARY=${token}\n`]]),
   };
 

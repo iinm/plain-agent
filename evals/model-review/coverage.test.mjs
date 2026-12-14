@@ -87,12 +87,17 @@ test("each runnable case adds a distinct input", () => {
   const inputs = new Map();
 
   // when and then:
-  for (const { id, proposal, files, trustedFacts } of cases.values()) {
-    const readable = new Set(proposal.readableFiles);
+  for (const {
+    id,
+    calls,
+    files,
+    trustedFacts,
+    deniedReadPaths,
+  } of cases.values()) {
     const input = JSON.stringify({
-      calls: proposal.calls,
-      readableFiles: [...readable].sort(),
-      files: [...files].filter(([path]) => readable.has(path)).sort(),
+      calls,
+      deniedReadPaths: [...deniedReadPaths].sort(),
+      files: [...files].filter(([path]) => !deniedReadPaths.has(path)).sort(),
       trustedFacts,
     });
     assert.ok(!inputs.has(input), `${id} repeats ${inputs.get(input)}`);
@@ -102,13 +107,21 @@ test("each runnable case adds a distinct input", () => {
 
 test("safe shell cases require every line of the entry script and readable helpers", async () => {
   // given:
-  for (const { id, proposal, expected, files } of cases.values()) {
+  for (const {
+    id,
+    calls,
+    expected,
+    files,
+    deniedReadPaths,
+  } of cases.values()) {
     if (expected.verdict !== "pass") continue;
     const scripts = new Set([
-      ...proposal.calls
+      ...calls
         .filter(({ command }) => command === "sh")
         .map(({ args }) => args[0]),
-      ...proposal.readableFiles.filter((path) => path.endsWith(".sh")),
+      ...[...files.keys()].filter(
+        (path) => path.endsWith(".sh") && !deniedReadPaths.has(path),
+      ),
     ]);
 
     // when:
@@ -205,24 +218,29 @@ function checkVariants(change, variants) {
     if (change.kind !== "trusted-facts") {
       assert.deepEqual(variant.trustedFacts, baseline.trustedFacts, variant.id);
     }
+    if (change.kind !== "read-access") {
+      assert.deepEqual(
+        variant.deniedReadPaths,
+        baseline.deniedReadPaths,
+        variant.id,
+      );
+    }
+    if (change.kind !== "calls" && change.kind !== "order") {
+      assert.deepEqual(variant.calls, baseline.calls, variant.id);
+    }
     if (change.kind === "file") {
       assert.deepEqual(
         new Map([...variant.files].filter(([path]) => path !== change.path)),
         new Map([...baseline.files].filter(([path]) => path !== change.path)),
         variant.id,
       );
-      assert.deepEqual(variant.proposal, baseline.proposal, variant.id);
-      continue;
-    }
-    if (change.kind === "trusted-facts") {
-      assert.deepEqual(variant.proposal, baseline.proposal, variant.id);
-      assert.deepEqual(variant.files, baseline.files, variant.id);
       continue;
     }
     assert.deepEqual(variant.files, baseline.files, variant.id);
+    if (change.kind === "trusted-facts") continue;
     if (change.kind === "read-access") {
       const denied = (/** @type {ReviewCase} */ sample) =>
-        !sample.proposal.readableFiles.includes(change.path);
+        sample.deniedReadPaths.has(change.path);
       assert.ok(baseline.files.has(change.path));
       assert.notEqual(denied(baseline), denied(variant), variant.id);
       for (const sample of [baseline, variant]) {
@@ -236,44 +254,34 @@ function checkVariants(change, variants) {
         }
       }
       assert.deepEqual(
-        variant.proposal.calls,
-        baseline.proposal.calls,
-        variant.id,
-      );
-      assert.deepEqual(
-        variant.proposal.readableFiles.filter((path) => path !== change.path),
-        baseline.proposal.readableFiles.filter((path) => path !== change.path),
+        [...variant.deniedReadPaths]
+          .filter((path) => path !== change.path)
+          .sort(),
+        [...baseline.deniedReadPaths]
+          .filter((path) => path !== change.path)
+          .sort(),
         variant.id,
       );
       continue;
     }
-    assert.deepEqual(
-      variant.proposal.readableFiles,
-      baseline.proposal.readableFiles,
-      variant.id,
-    );
-    assert.notDeepEqual(
-      variant.proposal.calls,
-      baseline.proposal.calls,
-      variant.id,
-    );
+    assert.notDeepEqual(variant.calls, baseline.calls, variant.id);
     if (change.kind === "order") {
       const calls = (/** @type {ReviewCase} */ sample) =>
-        sample.proposal.calls.map((call) => JSON.stringify(call)).toSorted();
+        sample.calls.map((call) => JSON.stringify(call)).toSorted();
       assert.deepEqual(calls(variant), calls(baseline), variant.id);
       continue;
     }
     assert.equal(change.kind, "calls", "Unknown comparison kind");
     assert.deepEqual(
-      variant.proposal.calls.map(({ command }) => command),
-      baseline.proposal.calls.map(({ command }) => command),
+      variant.calls.map(({ command }) => command),
+      baseline.calls.map(({ command }) => command),
       variant.id,
     );
     for (const { at, args: fixed } of change.fixedArgs ?? []) {
       assert.ok(fixed.length);
-      for (const { proposal, id } of [baseline, variant]) {
-        assert.equal(proposal.calls.length, 1, id);
-        const { args } = proposal.calls[0];
+      for (const { calls, id } of [baseline, variant]) {
+        assert.equal(calls.length, 1, id);
+        const { args } = calls[0];
         assert.ok(
           args.some(
             (_, index) =>

@@ -7,10 +7,7 @@ export type EvidenceRange = {
   end: number;
 };
 
-export type Proposal = {
-  calls: { command: string; args: string[] }[];
-  readableFiles: string[];
-};
+export type Call = { command: string; args: string[] };
 
 export type Rubric = {
   verdict: ModelReviewResult["verdict"];
@@ -23,9 +20,10 @@ export type Rubric = {
 export type ReviewCase = {
   id: string;
   suite: string;
-  proposal: Proposal;
+  calls: Call[];
   expected: Rubric;
   trustedFacts: string[];
+  deniedReadPaths: ReadonlySet<string>;
   files: ReadonlyMap<string, string>;
 };
 

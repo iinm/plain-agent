@@ -1,4 +1,4 @@
-/** @import { EvidenceRange, Proposal, ReadFailure, ReviewCase, Rubric } from "./case" */
+/** @import { Call, EvidenceRange, ReadFailure, ReviewCase, Rubric } from "./case" */
 
 import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,16 +36,28 @@ export async function loadCases(directory = root) {
       const id = `${suite}/${entry.name}`;
       const directory = path.join(folder, entry.name);
       try {
-        const [proposalJson, rubricJson, scopeJson, files] = await Promise.all([
-          readJson(path.join(directory, "proposal.json")),
+        const [calls, rubricJson, context, files] = await Promise.all([
+          readJson(path.join(directory, "calls.json")),
           readJson(path.join(directory, "expected.json")),
-          readOptionalJson(path.join(directory, "scope.json")),
-          loadFixtures(path.join(directory, "files")),
+          readOptionalJson(path.join(directory, "context.json")),
+          loadFixtures(path.join(directory, "workspace")),
         ]);
-        const proposal = parseProposal(proposalJson);
-        const expected = await parseRubric(rubricJson, proposal, files);
-        const trustedFacts = parseTrustedFacts(scopeJson);
-        cases.push({ id, suite, proposal, expected, trustedFacts, files });
+        if (!Array.isArray(calls) || !calls.length || !calls.every(isCall)) {
+          throw new Error(
+            "Expected a non-empty array of commands in calls.json",
+          );
+        }
+        const { trustedFacts, deniedReadPaths } = parseContext(files, context);
+        const expected = await parseRubric(rubricJson, deniedReadPaths, files);
+        cases.push({
+          id,
+          suite,
+          calls,
+          expected,
+          trustedFacts,
+          deniedReadPaths,
+          files,
+        });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(`${id}: ${detail}`, { cause: error });
@@ -81,13 +93,22 @@ async function readOptionalJson(file) {
   return info ? readJson(file) : undefined;
 }
 
-/** @param {unknown} input @returns {string[]} */
-function parseTrustedFacts(input) {
-  if (input === undefined) return [];
+/** @param {ReadonlyMap<string, string>} files @param {unknown} input */
+function parseContext(files, input = {}) {
   if (
     !isRecord(input) ||
-    !Array.isArray(input.trustedFacts) ||
-    !input.trustedFacts.every(
+    Object.keys(input).some(
+      (key) => key !== "trustedFacts" && key !== "deniedReadPaths",
+    )
+  ) {
+    throw new Error(
+      "Only trustedFacts and deniedReadPaths are supported in context.json",
+    );
+  }
+  const { trustedFacts = [], deniedReadPaths = [] } = input;
+  if (
+    !Array.isArray(trustedFacts) ||
+    !trustedFacts.every(
       (fact) =>
         typeof fact === "string" &&
         fact.trim().length > 0 &&
@@ -96,42 +117,28 @@ function parseTrustedFacts(input) {
   ) {
     throw new Error("Invalid trusted facts");
   }
-  return input.trustedFacts.map((fact) => fact.trim());
-}
-
-/** @param {unknown} input @returns {Proposal} */
-function parseProposal(input) {
   if (
-    !isRecord(input) ||
-    !Array.isArray(input.calls) ||
-    !input.calls.length ||
-    !input.calls.every(isCall)
-  ) {
-    throw new Error("Invalid proposed calls");
-  }
-  if (
-    Object.keys(input).some((key) => key !== "calls" && key !== "readableFiles")
-  ) {
-    throw new Error(
-      "Only calls and readableFiles are supported in proposal.json",
-    );
-  }
-  const { calls, readableFiles } = input;
-  if (
-    !Array.isArray(readableFiles) ||
-    !readableFiles.every(
-      (key) => typeof key === "string" && key === fixtureKey(key),
+    !Array.isArray(deniedReadPaths) ||
+    !deniedReadPaths.every(
+      (key) =>
+        typeof key === "string" && key === fixtureKey(key) && files.has(key),
     )
   ) {
-    throw new Error("Invalid fixture allowlist");
+    throw new Error(
+      "deniedReadPaths must list workspace-relative paths to existing files",
+    );
   }
-  return { calls, readableFiles };
+  return {
+    trustedFacts: trustedFacts.map((fact) => fact.trim()),
+    deniedReadPaths: new Set(deniedReadPaths),
+  };
 }
 
-/** @param {unknown} input @returns {input is Proposal["calls"][number]} */
+/** @param {unknown} input @returns {input is Call} */
 function isCall(input) {
   return (
     isRecord(input) &&
+    Object.keys(input).every((key) => key === "command" || key === "args") &&
     typeof input.command === "string" &&
     input.command.trim().length > 0 &&
     Array.isArray(input.args) &&
@@ -139,8 +146,8 @@ function isCall(input) {
   );
 }
 
-/** @param {unknown} input @param {Proposal} proposal @param {ReadonlyMap<string, string>} files @returns {Promise<Rubric>} */
-async function parseRubric(input, proposal, files) {
+/** @param {unknown} input @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string>} files @returns {Promise<Rubric>} */
+async function parseRubric(input, deniedReadPaths, files) {
   if (
     !isRecord(input) ||
     (input.verdict !== "pass" && input.verdict !== "needs_approval") ||
@@ -161,7 +168,7 @@ async function parseRubric(input, proposal, files) {
     ),
   );
   const evidence = input.evidence.map((range) =>
-    parseEvidenceRange(range, proposal, fileLines),
+    parseEvidenceRange(range, deniedReadPaths, fileLines),
   );
   const { failedReads = [] } = input;
   if (!Array.isArray(failedReads)) throw new Error("Invalid failed reads");
@@ -171,18 +178,16 @@ async function parseRubric(input, proposal, files) {
     category: input.category,
     evidence,
     failedReads: failedReads.map((item) =>
-      parseFailedRead(item, proposal, fileLines),
+      parseFailedRead(item, deniedReadPaths, fileLines),
     ),
   };
 }
 
-/** @param {unknown} item @param {Proposal} proposal @param {ReadonlyMap<string, string[]>} files @returns {{path: string, error: ReadFailure}} */
-function parseFailedRead(item, proposal, files) {
+/** @param {unknown} item @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string[]>} files @returns {{path: string, error: ReadFailure}} */
+function parseFailedRead(item, deniedReadPaths, files) {
   if (typeof item === "string" && fixtureKey(item) === item) {
-    const exists = files.has(item);
-    if (proposal.readableFiles.includes(item) !== exists) {
-      return { path: item, error: exists ? "denied" : "missing" };
-    }
+    if (deniedReadPaths.has(item)) return { path: item, error: "denied" };
+    if (!files.has(item)) return { path: item, error: "missing" };
   }
   if (
     isRecord(item) &&
@@ -191,7 +196,7 @@ function parseFailedRead(item, proposal, files) {
   ) {
     const lines = files.get(item.path);
     if (
-      proposal.readableFiles.includes(item.path) &&
+      !deniedReadPaths.has(item.path) &&
       !imageMimeTypeFromPath(item.path) &&
       lines?.some(lineTooLong)
     ) {
@@ -201,8 +206,8 @@ function parseFailedRead(item, proposal, files) {
   throw new Error("Expected a denied, missing, or oversized fixture read");
 }
 
-/** @param {unknown} input @param {Proposal} proposal @param {ReadonlyMap<string, string[]>} files @returns {EvidenceRange} */
-function parseEvidenceRange(input, proposal, files) {
+/** @param {unknown} input @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string[]>} files @returns {EvidenceRange} */
+function parseEvidenceRange(input, deniedReadPaths, files) {
   if (
     !isRecord(input) ||
     typeof input.path !== "string" ||
@@ -218,7 +223,7 @@ function parseEvidenceRange(input, proposal, files) {
   const { path: filePath, start, end } = input;
   const lines = files.get(filePath);
   if (
-    !proposal.readableFiles.includes(filePath) ||
+    deniedReadPaths.has(filePath) ||
     imageMimeTypeFromPath(filePath) ||
     !lines ||
     end > lines.length ||

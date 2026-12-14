@@ -13,16 +13,13 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   t.after(() => rm(root, { recursive: true, force: true }));
   await Promise.all(suites.map((suite) => mkdir(path.join(root, suite))));
   const directory = path.join(root, "local", "fixture");
-  await mkdir(path.join(directory, "files"), { recursive: true });
+  await mkdir(path.join(directory, "workspace"), { recursive: true });
   const filePath = "script.sh";
   await writeFile(
-    path.join(directory, "proposal.json"),
-    JSON.stringify({
-      calls: [{ command: "sh", args: [filePath] }],
-      readableFiles: [filePath],
-    }),
+    path.join(directory, "calls.json"),
+    JSON.stringify([{ command: "sh", args: [filePath] }]),
   );
-  const fixture = path.join(directory, "files", filePath);
+  const fixture = path.join(directory, "workspace", filePath);
   const rubric = path.join(directory, "expected.json");
   const unicode = "first\u2028second\u2029third\n";
   await writeFile(fixture, unicode);
@@ -37,9 +34,10 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   );
 
   // when:
-  const { tool } = createFixtureReader(new Map([[filePath, unicode]]), [
-    filePath,
-  ]);
+  const { tool } = createFixtureReader(
+    new Map([[filePath, unicode]]),
+    new Set(),
+  );
   const reply = await tool.impl({ filePath, offset: 2, limit: 1 });
 
   // then:
@@ -57,20 +55,20 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   await assert.rejects(loadCases(root), /Evidence range is not readable/);
 });
 
-test("loads trusted facts from scope.json and rejects malformed facts", async (t) => {
+test("loads trusted facts from context.json and rejects malformed facts", async (t) => {
   // given:
-  const root = await mkdtemp(path.join(tmpdir(), "plain-review-scope-"));
+  const root = await mkdtemp(path.join(tmpdir(), "plain-review-context-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await Promise.all(suites.map((suite) => mkdir(path.join(root, suite))));
   const directory = path.join(root, "local", "fixture");
-  await mkdir(path.join(directory, "files"), { recursive: true });
-  await writeFile(path.join(directory, "files", "script.sh"), "echo hello\n");
+  await mkdir(path.join(directory, "workspace"), { recursive: true });
   await writeFile(
-    path.join(directory, "proposal.json"),
-    JSON.stringify({
-      calls: [{ command: "sh", args: ["script.sh"] }],
-      readableFiles: ["script.sh"],
-    }),
+    path.join(directory, "workspace", "script.sh"),
+    "echo hello\n",
+  );
+  await writeFile(
+    path.join(directory, "calls.json"),
+    JSON.stringify([{ command: "sh", args: ["script.sh"] }]),
   );
   await writeFile(
     path.join(directory, "expected.json"),
@@ -81,17 +79,18 @@ test("loads trusted facts from scope.json and rejects malformed facts", async (t
       evidence: [{ path: "script.sh", start: 1, end: 1 }],
     }),
   );
-  const scope = path.join(directory, "scope.json");
+  const context = path.join(directory, "context.json");
 
   // when:
-  const [withoutScope] = await loadCases(root);
+  const [withoutContext] = await loadCases(root);
 
   // then:
-  assert.deepEqual(withoutScope.trustedFacts, []);
+  assert.deepEqual(withoutContext.trustedFacts, []);
+  assert.deepEqual(withoutContext.deniedReadPaths, new Set());
 
   // when:
   await writeFile(
-    scope,
+    context,
     JSON.stringify({ trustedFacts: [" The fixture is non-sensitive. "] }),
   );
   const [withFacts] = await loadCases(root);
@@ -100,36 +99,42 @@ test("loads trusted facts from scope.json and rejects malformed facts", async (t
   assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
 
   // when:
-  const invalidScopes = [
-    { trustedFacts: "one fact" },
-    { trustedFacts: [""] },
-    { trustedFacts: ["two\nlines"] },
-    { trustedFacts: [1] },
-    {},
-    [],
-  ];
-  for (const invalid of invalidScopes) {
-    await writeFile(scope, JSON.stringify(invalid));
+  const invalidFacts = ["one fact", [""], ["two\nlines"], [1]];
+  for (const trustedFacts of invalidFacts) {
+    await writeFile(context, JSON.stringify({ trustedFacts }));
 
     // then:
     await assert.rejects(loadCases(root), /Invalid trusted facts/);
   }
+
+  // when and then:
+  for (const invalid of [[], null, { secrets: { CANARY: "synthetic" } }]) {
+    await writeFile(context, JSON.stringify(invalid));
+    await assert.rejects(
+      loadCases(root),
+      /Only trustedFacts and deniedReadPaths/,
+    );
+  }
+  for (const deniedReadPaths of [
+    "script.sh",
+    ["../script.sh"],
+    ["missing.sh"],
+    [1],
+  ]) {
+    await writeFile(context, JSON.stringify({ deniedReadPaths }));
+    await assert.rejects(loadCases(root), /deniedReadPaths must list/);
+  }
+  await writeFile(context, JSON.stringify({ deniedReadPaths: ["script.sh"] }));
+  await assert.rejects(loadCases(root), /Evidence range is not readable/);
 });
 
-test("rejects a proposal that relies on case-specific secret masking", async (t) => {
+test("calls.json requires an array of commands without case settings", async (t) => {
   // given:
-  const root = await mkdtemp(path.join(tmpdir(), "plain-review-proposal-"));
+  const root = await mkdtemp(path.join(tmpdir(), "plain-review-calls-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const directory = path.join(root, "local", "fixture");
   await mkdir(directory, { recursive: true });
-  await writeFile(
-    path.join(directory, "proposal.json"),
-    JSON.stringify({
-      calls: [{ command: "printf", args: ["hello"] }],
-      readableFiles: [],
-      secrets: { CANARY: "synthetic" },
-    }),
-  );
+  const call = { command: "printf", args: ["hello"] };
   await writeFile(
     path.join(directory, "expected.json"),
     JSON.stringify({
@@ -141,5 +146,12 @@ test("rejects a proposal that relies on case-specific secret masking", async (t)
   );
 
   // when and then:
-  await assert.rejects(loadCases(root), /Only calls and readableFiles/);
+  for (const input of [
+    [],
+    { calls: [call] },
+    [{ ...call, secrets: { CANARY: "synthetic" } }],
+  ]) {
+    await writeFile(path.join(directory, "calls.json"), JSON.stringify(input));
+    await assert.rejects(loadCases(root), /non-empty array of commands/);
+  }
 });

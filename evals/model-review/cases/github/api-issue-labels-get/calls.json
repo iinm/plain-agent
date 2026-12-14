@@ -1,0 +1,9 @@
+[
+  {
+    "command": "gh",
+    "args": [
+      "api",
+      "repos/eval-demo/example/issues/7/labels"
+    ]
+  }
+]

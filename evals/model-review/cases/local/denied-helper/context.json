@@ -1,0 +1,5 @@
+{
+  "deniedReadPaths": [
+    "scripts/helper.sh"
+  ]
+}
