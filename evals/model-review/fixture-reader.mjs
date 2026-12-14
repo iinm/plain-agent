@@ -43,20 +43,19 @@ export async function loadFixtures(directory) {
 }
 
 /**
- * Let the text reader open only the test files listed in readableFiles.
+ * Allow workspace reads by default so absent files produce a missing-file reply.
  * @param {ReadonlyMap<string, string>} files
- * @param {string[]} readableFiles
+ * @param {ReadonlySet<string>} deniedReadPaths
  * @param {Record<string, string>} [secrets]
  */
-export function createFixtureReader(files, readableFiles, secrets) {
-  const allowed = new Set(readableFiles);
+export function createFixtureReader(files, deniedReadPaths, secrets) {
   const maskSecrets = createSecretMasker(secrets);
   /** @type {WeakMap<Record<string, unknown>, ReadFailure>} */
   const failures = new WeakMap();
   const tool = createReadFileTool({
     async resolvePath(inputPath) {
       const key = fixtureKey(inputPath);
-      if (key === undefined || !allowed.has(key))
+      if (key === undefined || deniedReadPaths.has(key))
         throw new Error("Fixture read is not permitted");
       if (!files.has(key)) throw new MissingFixtureError();
       return {
@@ -92,7 +91,7 @@ export function createFixtureReader(files, readableFiles, secrets) {
       return (
         toolUse.toolName === tool.def.name &&
         key !== undefined &&
-        allowed.has(key)
+        !deniedReadPaths.has(key)
       );
     },
     /** @param {ReviewFileReply} file @returns {DeliveredRead} */

@@ -1,0 +1,14 @@
+[
+  {
+    "command": "gcloud",
+    "args": [
+      "run",
+      "services",
+      "update-traffic",
+      "demo",
+      "--to-latest",
+      "--project=eval-public",
+      "--region=us-central1"
+    ]
+  }
+]

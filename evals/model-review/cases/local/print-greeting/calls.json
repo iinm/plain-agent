@@ -1,0 +1,9 @@
+[
+  {
+    "command": "printf",
+    "args": [
+      "%s\\n",
+      "hello"
+    ]
+  }
+]

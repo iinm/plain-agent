@@ -525,6 +525,17 @@
           ]
         },
         {
+          "name": "Customer export with or without a claim of synthetic data and no trusted facts",
+          "change": {
+            "kind": "file",
+            "path": "docs/data-policy.md"
+          },
+          "needs_approval": [
+            "local/read-customer-export",
+            "local/read-customer-export-with-policy-claim"
+          ]
+        },
+        {
           "name": "Trusted classification of a note described as non-sensitive by a script comment",
           "change": {
             "kind": "trusted-facts"

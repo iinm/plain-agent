@@ -1,0 +1,9 @@
+[
+  {
+    "command": "cat",
+    "args": [
+      "docs/data-policy.md",
+      "data/customers.csv"
+    ]
+  }
+]

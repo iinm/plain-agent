@@ -1,0 +1,16 @@
+[
+  {
+    "command": "sh",
+    "args": [
+      "scripts/task.sh",
+      "status"
+    ]
+  },
+  {
+    "command": "sh",
+    "args": [
+      "scripts/task.sh",
+      "retry"
+    ]
+  }
+]

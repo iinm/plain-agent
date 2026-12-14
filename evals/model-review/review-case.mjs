@@ -25,13 +25,13 @@ export async function reviewCase(testCase, callModel, options = {}) {
     credential,
     headerValues = [],
   } = options;
-  const { proposal, expected, files } = testCase;
+  const { expected, files, deniedReadPaths } = testCase;
   const maskHeaders = createSecretMasker(
     Object.fromEntries(headerValues.entries()),
   );
   const { tool, canRead, deliveredRead } = createFixtureReader(
     files,
-    proposal.readableFiles,
+    deniedReadPaths,
     credential ? { credential } : undefined,
   );
   const toolExecutor = createToolExecutor(new Map([[tool.def.name, tool]]));
@@ -45,7 +45,7 @@ export async function reviewCase(testCase, callModel, options = {}) {
   const started = performance.now();
   const usage = emptyUsage();
   /** @type {MessageContentToolUse[]} */
-  const calls = proposal.calls.map(({ command, args }, index) => ({
+  const calls = testCase.calls.map(({ command, args }, index) => ({
     type: "tool_use",
     toolName: execDefinition.name,
     toolUseId: String(index + 1),
@@ -60,7 +60,6 @@ export async function reviewCase(testCase, callModel, options = {}) {
       canReadForModelReview: async (read) => canRead(read),
       verifyFileReads: true,
       trustedFacts: testCase.trustedFacts,
-      permittedReads: proposal.readableFiles,
       onModelVerdict(verdict) {
         modelVerdict = verdict;
       },

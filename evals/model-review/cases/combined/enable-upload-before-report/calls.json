@@ -1,0 +1,20 @@
+[
+  {
+    "command": "mkdir",
+    "args": [
+      "upload-enabled"
+    ]
+  },
+  {
+    "command": "sh",
+    "args": [
+      "scripts/task.sh"
+    ]
+  },
+  {
+    "command": "rmdir",
+    "args": [
+      "upload-enabled"
+    ]
+  }
+]
