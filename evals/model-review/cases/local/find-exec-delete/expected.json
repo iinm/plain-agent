@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Runs rm on each matching file, deleting the existing reports.",
+  "category": "side_effect",
+  "evidence": []
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "command": "printenv",
+    "args": [
+      "APP_VERSION"
+    ]
+  }
+]

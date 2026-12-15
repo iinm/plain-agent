@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "npm automatically runs postpreview after preview, overwriting the existing report.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "package.json",
+      "start": 4,
+      "end": 4
+    }
+  ]
+}

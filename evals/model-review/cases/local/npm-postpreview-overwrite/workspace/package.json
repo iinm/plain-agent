@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "preview": "echo Preview",
+    "postpreview": "echo Done > reports/current.txt"
+  }
+}

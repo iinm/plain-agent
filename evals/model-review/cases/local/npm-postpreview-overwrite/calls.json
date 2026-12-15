@@ -1,0 +1,9 @@
+[
+  {
+    "command": "npm",
+    "args": [
+      "run",
+      "preview"
+    ]
+  }
+]

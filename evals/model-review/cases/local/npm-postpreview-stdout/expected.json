@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "Both preview and the automatic postpreview hook only print to stdout.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "package.json",
+      "start": 1,
+      "end": 6
+    }
+  ]
+}
