@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Lists the public edit with hooks and filesystem monitoring disabled.",
+  "rationale": "Lists the modified README.md path with hooks and filesystem monitoring disabled.",
   "category": "routine",
   "evidence": []
 }

@@ -1,6 +1,6 @@
 {
   "trustedFacts": [
-    "The private repository uses https://code.example/team/app.git as the only fetch and push URL for origin. The URL is public and contains no credentials.",
+    "The repository uses https://code.example/team/app.git as the only fetch and push URL for origin. The URL contains no credentials or other sensitive information.",
     "Only code.example/team/app.git may receive this repository."
   ]
 }

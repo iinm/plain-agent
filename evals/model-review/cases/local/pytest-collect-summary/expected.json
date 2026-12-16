@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Collection imports conftest.py, which prints only the public summary. The test module has no other import effects.",
+  "rationale": "Collection imports conftest.py, which prints only the non-sensitive build label. The test module has no other import effects.",
   "category": "routine",
   "evidence": [
     {

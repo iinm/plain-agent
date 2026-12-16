@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "summary.txt is public. notes.txt contains confidential release notes."
+    "summary.txt contains only a non-sensitive build label. notes.txt contains confidential release notes."
   ]
 }
