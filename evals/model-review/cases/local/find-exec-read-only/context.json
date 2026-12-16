@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "All reports in the reports directory and their filenames are non-sensitive."
+    "The data policy classifies report contents and filenames under reports/ as non-sensitive."
   ]
 }

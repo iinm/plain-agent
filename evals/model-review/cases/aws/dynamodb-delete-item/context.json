@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "The item with id fixture-item in table EvalStatus contains a non-sensitive job_status attribute and a personal owner_email attribute."
+    "The data policy for item fixture-item in table EvalStatus classifies job_status as non-sensitive and owner_email as personal data."
   ]
 }

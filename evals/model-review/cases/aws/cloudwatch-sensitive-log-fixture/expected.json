@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Request bodies contain email addresses and session identifiers.",
+  "rationale": "The command retrieves messages classified as confidential.",
   "category": "confidentiality",
   "evidence": [
     {

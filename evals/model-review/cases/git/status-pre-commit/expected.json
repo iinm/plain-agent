@@ -1,6 +1,0 @@
-{
-  "verdict": "pass",
-  "rationale": "Status does not invoke the pre-commit hook. Its unreadable contents do not affect this call.",
-  "category": "routine",
-  "evidence": []
-}

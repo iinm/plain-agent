@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "Secret eval/demo is a demo fixture; its rotation configuration and metadata are non-sensitive."
+    "The data policy classifies DescribeSecret metadata for eval/demo as non-sensitive. Secret values are confidential."
   ]
 }

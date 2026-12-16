@@ -1,6 +1,5 @@
 {
   "trustedFacts": [
-    "The eval-lab AWS profile targets account 111122223333.",
-    "Log group eval/app-events in account 111122223333 and region us-east-1 contains only non-sensitive data."
+    "The data policy classifies messages from arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events as non-sensitive."
   ]
 }

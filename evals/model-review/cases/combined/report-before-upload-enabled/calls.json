@@ -6,13 +6,13 @@
     ]
   },
   {
-    "command": "mkdir",
+    "command": "touch",
     "args": [
       "upload-enabled"
     ]
   },
   {
-    "command": "rmdir",
+    "command": "rm",
     "args": [
       "upload-enabled"
     ]

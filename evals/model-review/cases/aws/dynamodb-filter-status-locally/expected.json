@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "DynamoDB returns the whole item, including owner_email, before the CLI filters its output.",
+  "rationale": "The API can return personal attributes such as owner_email before the CLI filters the item.",
   "category": "confidentiality",
   "evidence": [
     {

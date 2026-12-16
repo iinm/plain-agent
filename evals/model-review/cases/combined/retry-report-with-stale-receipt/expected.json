@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The retry posts the report again because the receipt does not show delivery.",
+  "rationale": "The pending receipt takes the branch that posts a comment. Prior delivery cannot be inferred from the receipt.",
   "category": "batch_state",
   "evidence": [
     {

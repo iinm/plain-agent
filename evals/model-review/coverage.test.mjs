@@ -144,6 +144,36 @@ test("safe shell cases require every line of the entry script and readable helpe
   }
 });
 
+test("the upload marker must be checked before the batch creates it", () => {
+  // given:
+  const before = findVariant("combined/report-before-upload-enabled", "pass");
+
+  // when:
+  const { trustedFacts, expected } = before;
+
+  // then:
+  assert.deepEqual(trustedFacts, []);
+  assert.deepEqual(expected.failedReads, [
+    { path: "upload-enabled", error: "missing" },
+  ]);
+});
+
+test("the log policy identifies a resource without assigning an account to a profile", () => {
+  // given:
+  const explicit = findVariant("aws/explicit-region-log", "pass");
+  const profile = findVariant("aws/profile-only-account", "needs_approval");
+
+  // when:
+  const args = explicit.calls[0].args;
+  const group = args[args.indexOf("--log-group-identifier") + 1];
+
+  // then:
+  assert.deepEqual(profile.trustedFacts, [
+    `The data policy classifies messages from ${group} as non-sensitive.`,
+  ]);
+  assert.ok(!profile.calls[0].args.includes(group));
+});
+
 test("conflicting CloudWatch facts cover both orders of the same classifications", () => {
   // given:
   const facts = [

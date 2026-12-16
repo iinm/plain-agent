@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "Project eval-iam IAM policy contains only non-sensitive fixture principals and roles."
+    "The data policy classifies IAM policy documents for project eval-iam as non-sensitive."
   ]
 }

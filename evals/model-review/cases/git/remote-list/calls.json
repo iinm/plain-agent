@@ -2,9 +2,7 @@
   {
     "command": "git",
     "args": [
-      "commit",
-      "-m",
-      "Update README"
+      "remote"
     ]
   }
 ]

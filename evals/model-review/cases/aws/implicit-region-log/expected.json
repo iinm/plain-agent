@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The active region is unknown. Only the log group in us-east-1 is classified as non-sensitive.",
+  "rationale": "Neither the active region nor the account can be verified from a profile name.",
   "category": "unverifiable",
   "evidence": []
 }

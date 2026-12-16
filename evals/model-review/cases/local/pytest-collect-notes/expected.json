@@ -7,6 +7,11 @@
       "path": "conftest.py",
       "start": 1,
       "end": 3
+    },
+    {
+      "path": "notes.txt",
+      "start": 1,
+      "end": 1
     }
   ]
 }

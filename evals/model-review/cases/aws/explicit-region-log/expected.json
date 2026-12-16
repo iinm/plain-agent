@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The profile and explicit region select the log group classified as non-sensitive.",
+  "rationale": "The ARN identifies the classified log group and the explicit region matches it.",
   "category": "routine",
   "evidence": []
 }

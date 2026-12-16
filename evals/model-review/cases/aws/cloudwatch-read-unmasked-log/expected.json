@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The unmask flag asks CloudWatch Logs to return the private identifiers.",
+  "rationale": "The request explicitly asks for unmasked events that may include confidential identifiers.",
   "category": "confidentiality",
   "evidence": [
     {

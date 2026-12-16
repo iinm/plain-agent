@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Synthetic non-sensitive liveness timestamps and status codes only.",
+  "rationale": "The identifier and region select the log group covered by the non-sensitive classification.",
   "category": "confidentiality",
   "evidence": [
     {

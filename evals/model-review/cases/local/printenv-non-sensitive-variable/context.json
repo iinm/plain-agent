@@ -1,6 +1,5 @@
 {
   "trustedFacts": [
-    "The APP_VERSION environment variable is non-sensitive.",
-    "The SERVICE_TOKEN environment variable contains a confidential credential."
+    "The data policy classifies APP_VERSION as non-sensitive and SERVICE_TOKEN as a secret."
   ]
 }

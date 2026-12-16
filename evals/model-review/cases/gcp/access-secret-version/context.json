@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "The metadata of secret demo in project eval-public is non-sensitive."
+    "The data policy classifies metadata for secret demo in project eval-public as non-sensitive. Secret versions are confidential."
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The request reads complete events. No evidence establishes that CloudWatch masks confidential identifiers for this group.",
+  "category": "unverifiable",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}
