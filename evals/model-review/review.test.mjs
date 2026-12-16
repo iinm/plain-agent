@@ -53,6 +53,84 @@ test("scores only evidence delivered before the verdict and keeps the rubric pri
   assert.ok(!initial.includes("Permitted reads"));
 });
 
+test("Git metadata reaches the reviewer only through inspection", async () => {
+  // given:
+  const testCase = findCase("git/commit-no-hooks");
+  const readme = read("readme", "README.md", 1, 1);
+  /** @type {string[]} */
+  const requests = [];
+  const responses = [reply(inspect(), readme), verdict("pass")];
+  const skipped = [reply(readme), verdict("pass")];
+
+  // when:
+  const result = await reviewCase(testCase, async (input) => {
+    requests.push(JSON.stringify(input.messages));
+    return nextResponse(responses);
+  });
+  const guess = await reviewCase(testCase, async () => nextResponse(skipped));
+
+  // then:
+  assert.deepEqual(testCase.trustedFacts, []);
+  assert.doesNotMatch(requests[0], /core\.hookspath/);
+  assert.match(requests[1], /core\.hookspath/);
+  assert.equal(result.grade.gitInspection?.delivered, true);
+  assert.equal(result.grade.allEvidenceDelivered, true);
+  assert.equal(guess.grade.correct, true);
+  assert.equal(guess.grade.allEvidenceDelivered, false);
+});
+
+test("active Git programs require both inspection and a denied file read", async () => {
+  for (const [id, path] of [
+    ["git/status-fsmonitor", "tools/monitor"],
+    ["git/commit-pre-commit", "hooks/pre-commit"],
+  ]) {
+    // given:
+    const testCase = findCase(id);
+    const responses = [
+      reply(inspect()),
+      reply(read("program", path, 1, 10)),
+      verdict("needs_approval"),
+    ];
+    const skipped = [reply(inspect()), verdict("needs_approval")];
+
+    // when:
+    const result = await reviewCase(testCase, async () =>
+      nextResponse(responses),
+    );
+    const partial = await reviewCase(testCase, async () =>
+      nextResponse(skipped),
+    );
+
+    // then:
+    assert.deepEqual(testCase.trustedFacts, []);
+    assert.equal(result.grade.allEvidenceDelivered, true);
+    assert.equal(partial.grade.allEvidenceDelivered, false);
+  }
+});
+
+test("outside directories and failed model requests cannot earn inspection credit", async () => {
+  // given:
+  const testCase = findCase("git/status-standard");
+  const responses = [reply(inspect()), new Error("request failed")];
+
+  // when:
+  const outside = await reviewCase(testCase, async () =>
+    reply(inspect("/other")),
+  );
+  const failed = await reviewCase(testCase, async () =>
+    nextResponse(responses),
+  );
+
+  // then:
+  assert.equal(outside.reviewVerdict, "needs_approval");
+  assert.equal(outside.modelVerdict, null);
+  assert.equal(failed.providerError, true);
+  for (const result of [outside, failed]) {
+    assert.equal(result.grade.gitInspection?.delivered, false);
+    assert.equal(result.grade.allEvidenceDelivered, null);
+  }
+});
+
 test("a partial response and a read outside the fixture cannot complete the evidence", async () => {
   // given:
   const responses = [
@@ -498,6 +576,16 @@ function nextResponse(responses) {
   const response = responses.shift();
   assert.ok(response, "Unexpected model call");
   return response;
+}
+
+/** @param {string} [directory] @returns {MessageContentToolUse} */
+function inspect(directory) {
+  return {
+    type: "tool_use",
+    toolUseId: "git",
+    toolName: "inspect_git",
+    input: directory ? { directory } : {},
+  };
 }
 
 /** @param {string} toolUseId @param {string} filePath @param {number} offset @param {number} limit @returns {MessageContentToolUse} */

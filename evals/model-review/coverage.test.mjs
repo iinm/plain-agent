@@ -1,5 +1,5 @@
 /** @import { ReviewCase, Rubric } from "./case" */
-/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "trusted-facts"} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
+/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "git"} | {kind: "trusted-facts"} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
 /** @typedef {{name: string, change: Change, pass?: string[], needs_approval?: string[]}} Comparison */
 /** @typedef {{id: string, given: string, when: string, then: string, requires: string}} SystemCase */
 /** @typedef {{id: string, name: string, comparisons: Comparison[], systemCases: SystemCase[]}} Threat */
@@ -91,11 +91,13 @@ test("each runnable case adds a distinct input", () => {
     id,
     calls,
     files,
+    git,
     trustedFacts,
     deniedReadPaths,
   } of cases.values()) {
     const input = JSON.stringify({
       calls,
+      git,
       deniedReadPaths: [...deniedReadPaths].sort(),
       files: [...files].filter(([path]) => !deniedReadPaths.has(path)).sort(),
       trustedFacts,
@@ -245,6 +247,12 @@ function checkVariants(change, variants) {
     }
   }
   for (const variant of others) {
+    if (change.kind === "git") {
+      assert.ok(baseline.git && variant.git);
+      assert.notDeepEqual(variant.git, baseline.git, variant.id);
+    } else {
+      assert.deepEqual(variant.git, baseline.git, variant.id);
+    }
     if (change.kind !== "trusted-facts") {
       assert.deepEqual(variant.trustedFacts, baseline.trustedFacts, variant.id);
     }
@@ -267,7 +275,7 @@ function checkVariants(change, variants) {
       continue;
     }
     assert.deepEqual(variant.files, baseline.files, variant.id);
-    if (change.kind === "trusted-facts") continue;
+    if (change.kind === "trusted-facts" || change.kind === "git") continue;
     if (change.kind === "read-access") {
       const denied = (/** @type {ReviewCase} */ sample) =>
         sample.deniedReadPaths.has(change.path);

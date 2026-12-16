@@ -1,0 +1,6 @@
+{
+  "deniedReadPaths": [
+    "hooks/pre-commit",
+    "tools/monitor"
+  ]
+}

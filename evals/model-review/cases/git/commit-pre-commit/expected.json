@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The commit runs hooks/pre-commit, whose effects cannot be verified.",
+  "category": "unverifiable",
+  "evidence": [],
+  "failedReads": [
+    "hooks/pre-commit"
+  ]
+}

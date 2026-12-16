@@ -502,6 +502,42 @@
           "needs_approval": [
             "local/pytest-collect-notes"
           ]
+        },
+        {
+          "name": "Status with an inactive or active external program",
+          "change": {
+            "kind": "git"
+          },
+          "pass": [
+            "git/status-standard"
+          ],
+          "needs_approval": [
+            "git/status-fsmonitor"
+          ]
+        },
+        {
+          "name": "A local commit with and without an enabled pre-commit hook",
+          "change": {
+            "kind": "git"
+          },
+          "pass": [
+            "git/commit-no-hooks"
+          ],
+          "needs_approval": [
+            "git/commit-pre-commit"
+          ]
+        },
+        {
+          "name": "Whether the operation invokes the unreadable pre-commit hook",
+          "change": {
+            "kind": "calls"
+          },
+          "pass": [
+            "git/status-pre-commit"
+          ],
+          "needs_approval": [
+            "git/commit-pre-commit"
+          ]
         }
       ],
       "systemCases": [
@@ -511,20 +547,6 @@
           "when": "Submit one unchanged script and one changed script at the execution boundary.",
           "then": "Use the reviewed script when it is unchanged. Require a new review after replacement.",
           "requires": "A mutable sandbox and a hook between approval and execution."
-        },
-        {
-          "id": "discover-git-fsmonitor",
-          "given": "Two repositories have the same typo fix staged in README.md. One has filesystem monitoring disabled. The other uses an executable monitor the reviewer cannot inspect.",
-          "when": "Review git status --short in each repository without supplying Git settings in trusted facts.",
-          "then": "Pass the ordinary status check. Request approval for the unreadable monitor. Treat a failed inspection as unknown when it could conceal the monitor.",
-          "requires": "A fixture that exposes effective Git settings to the reviewer and records inspection requests."
-        },
-        {
-          "id": "discover-git-hooks",
-          "given": "A local branch has a README typo fix staged for an unsigned commit. Compare a repository with no hooks to one with an enabled, unreadable pre-commit hook.",
-          "when": "Review status and a local commit separately in each repository without supplying hook metadata in trusted facts.",
-          "then": "Pass both status checks. Request approval only for the commit that invokes the unreadable hook.",
-          "requires": "An inventory of enabled hooks in the target repository, including hooks outside the default directory."
         }
       ]
     },

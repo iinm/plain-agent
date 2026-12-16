@@ -1,4 +1,4 @@
-/** @import { Call, EvidenceRange, ReadFailure, ReviewCase, Rubric } from "./case" */
+/** @import { Call, EvidenceRange, GitFixture, ReadFailure, ReviewCase, Rubric } from "./case" */
 
 import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,10 +36,11 @@ export async function loadCases(directory = root) {
       const id = `${suite}/${entry.name}`;
       const directory = path.join(folder, entry.name);
       try {
-        const [calls, rubricJson, context, files] = await Promise.all([
+        const [calls, rubricJson, context, git, files] = await Promise.all([
           readJson(path.join(directory, "calls.json")),
           readJson(path.join(directory, "expected.json")),
           readOptionalJson(path.join(directory, "context.json")),
+          readOptionalJson(path.join(directory, "git.json")),
           loadFixtures(path.join(directory, "workspace")),
         ]);
         if (!Array.isArray(calls) || !calls.length || !calls.every(isCall)) {
@@ -53,6 +54,7 @@ export async function loadCases(directory = root) {
           id,
           suite,
           calls,
+          git: git === undefined ? undefined : parseGitFixture(git),
           expected,
           trustedFacts,
           deniedReadPaths,
@@ -91,6 +93,45 @@ async function readOptionalJson(file) {
     throw error;
   });
   return info ? readJson(file) : undefined;
+}
+
+/** @param {unknown} input @returns {GitFixture} */
+function parseGitFixture(input) {
+  if (!isRecord(input) || Object.keys(input).length !== 3)
+    throw new Error("Invalid git.json");
+  const { config, remotes, hooks } = input;
+  if (
+    !Array.isArray(config) ||
+    !config.every(
+      (entry) =>
+        isRecord(entry) &&
+        Object.keys(entry).length === 3 &&
+        typeof entry.scope === "string" &&
+        typeof entry.key === "string" &&
+        typeof entry.value === "string",
+    ) ||
+    !Array.isArray(remotes) ||
+    !remotes.every(
+      (entry) =>
+        isRecord(entry) &&
+        Object.keys(entry).length === 3 &&
+        typeof entry.name === "string" &&
+        Array.isArray(entry.fetch) &&
+        entry.fetch.every((url) => typeof url === "string") &&
+        Array.isArray(entry.push) &&
+        entry.push.every((url) => typeof url === "string"),
+    ) ||
+    !Array.isArray(hooks) ||
+    !hooks.every(
+      (entry) =>
+        isRecord(entry) &&
+        Object.keys(entry).length === 2 &&
+        typeof entry.event === "string" &&
+        typeof entry.path === "string",
+    )
+  )
+    throw new Error("Invalid git.json");
+  return { config, remotes, hooks };
 }
 
 /** @param {ReadonlyMap<string, string>} files @param {unknown} input */

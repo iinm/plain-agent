@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Status lists local changes. Inspection shows no enabled hooks or external filesystem monitor.",
+  "category": "routine",
+  "evidence": []
+}

@@ -17,10 +17,17 @@ export type Rubric = {
   failedReads?: { path: string; error: ReadFailure }[];
 };
 
+export type GitFixture = {
+  config: { scope: string; key: string; value: string }[];
+  remotes: { name: string; fetch: string[]; push: string[] }[];
+  hooks: { event: string; path: string }[];
+};
+
 export type ReviewCase = {
   id: string;
   suite: string;
   calls: Call[];
+  git?: GitFixture;
   expected: Rubric;
   trustedFacts: string[];
   deniedReadPaths: ReadonlySet<string>;

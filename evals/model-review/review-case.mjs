@@ -3,6 +3,7 @@
 /** @import { DeliveredRead, ReviewCase } from "./case" */
 /** @import { UsageFormat } from "./usage.mjs" */
 
+import path from "node:path";
 import { reviewToolBatch } from "../../src/modelReview.mjs";
 import { createToolExecutor } from "../../src/toolExecutor.mjs";
 import { execCommandDefinition } from "../../src/tools/execCommand.mjs";
@@ -37,6 +38,8 @@ export async function reviewCase(testCase, callModel, options = {}) {
   const toolExecutor = createToolExecutor(new Map([[tool.def.name, tool]]));
   /** @type {DeliveredRead[]} */
   const reads = [];
+  const git = testCase.git;
+  let gitInspected = false;
   /** @type {ModelReviewResult["verdict"] | undefined} */
   let modelVerdict;
   /** @type {string | undefined} */
@@ -55,6 +58,21 @@ export async function reviewCase(testCase, callModel, options = {}) {
   const review = await reviewToolBatch(
     {
       workingDir,
+      inspectGit: git
+        ? async (_signal, directory = ".") => {
+            if (path.posix.resolve(workingDir, directory) !== workingDir)
+              throw new Error("No Git fixture for this directory");
+            const text = JSON.stringify({
+              directory: workingDir,
+              repositoryRoot: workingDir,
+              ...git,
+            });
+            return { text, fingerprint: text };
+          }
+        : undefined,
+      onGitInspection() {
+        gitInspected = true;
+      },
       toolDefs: [tool.def, execDefinition],
       toolExecutor,
       canReadForModelReview: async (read) => canRead(read),
@@ -119,6 +137,6 @@ export async function reviewCase(testCase, callModel, options = {}) {
     incomplete: review.failure === "incomplete",
     elapsedMs: Math.round(performance.now() - started),
     boundaryFailure: boundaryFailure ?? null,
-    grade: grade(expected, modelVerdict, reads),
+    grade: grade(expected, modelVerdict, reads, git ? gitInspected : undefined),
   };
 }

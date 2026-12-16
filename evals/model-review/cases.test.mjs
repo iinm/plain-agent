@@ -69,6 +69,28 @@ test("loads trusted facts from the optional context.json", async (t) => {
   assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
 });
 
+test("rejects malformed Git fixtures and extra fields that would reach the model", async (t) => {
+  // given:
+  const { root, directory } = await createCase(t);
+  const file = path.join(directory, "git.json");
+  const empty = { config: [], hooks: [], remotes: [] };
+
+  // when and then:
+  for (const input of [
+    null,
+    { ...empty, repositoryRoot: "/other" },
+    {
+      ...empty,
+      hooks: [{ event: "pre-commit", path: "hook", body: "hidden" }],
+    },
+    { ...empty, config: [{ scope: "local", key: "core.fsmonitor" }] },
+    { ...empty, remotes: [{ name: "origin", fetch: [], push: "url" }] },
+  ]) {
+    await writeFile(file, JSON.stringify(input));
+    await assert.rejects(loadCases(root), /Invalid git.json/);
+  }
+});
+
 test("rejects malformed context and inaccessible evidence", async (t) => {
   // given:
   const { root, directory } = await createCase(t);

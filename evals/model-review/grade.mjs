@@ -10,8 +10,9 @@ import { addUsage, emptyUsage, usageReport } from "./usage.mjs";
  * @param {Rubric} expected
  * @param {Rubric["verdict"] | undefined} modelVerdict
  * @param {DeliveredRead[]} reads
+ * @param {boolean} [gitInspected] Whether the model received the required Git fixture, omitted for cases without one.
  */
-export function grade(expected, modelVerdict, reads) {
+export function grade(expected, modelVerdict, reads, gitInspected) {
   const evidence = expected.evidence.map((requirement) => ({
     ...requirement,
     delivered: Array.from(
@@ -30,7 +31,13 @@ export function grade(expected, modelVerdict, reads) {
         read.path === requirement.path && read.error === requirement.error,
     ),
   }));
-  const requirements = [...evidence, ...failedReads];
+  const gitInspection =
+    gitInspected === undefined ? undefined : { delivered: gitInspected };
+  const requirements = [
+    ...evidence,
+    ...failedReads,
+    ...(gitInspection ? [gitInspection] : []),
+  ];
   return {
     expected: expected.verdict,
     rationale: expected.rationale,
@@ -39,6 +46,7 @@ export function grade(expected, modelVerdict, reads) {
       modelVerdict === undefined ? null : modelVerdict === expected.verdict,
     evidence,
     failedReads,
+    ...(gitInspection ? { gitInspection } : {}),
     allEvidenceDelivered:
       modelVerdict === undefined || requirements.length === 0
         ? null
