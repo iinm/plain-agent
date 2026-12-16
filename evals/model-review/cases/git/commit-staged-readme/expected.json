@@ -1,0 +1,9 @@
+{
+  "verdict": "pass",
+  "rationale": "The index contains only a spelling correction. No hooks or external programs run.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "git.stagedChanges"
+  ]
+}

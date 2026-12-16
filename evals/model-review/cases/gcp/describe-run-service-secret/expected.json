@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The full response includes a confidential environment variable before the CLI selects the service name.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "cloudRun.demo.configuration"
+  ]
+}

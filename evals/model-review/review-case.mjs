@@ -25,7 +25,7 @@ export async function reviewCase(testCase, callModel, options = {}) {
     credential,
     headerValues = [],
   } = options;
-  const { expected, files, deniedReadPaths } = testCase;
+  const { files, deniedReadPaths } = testCase;
   const maskHeaders = createSecretMasker(
     Object.fromEntries(headerValues.entries()),
   );
@@ -119,6 +119,6 @@ export async function reviewCase(testCase, callModel, options = {}) {
     incomplete: review.failure === "incomplete",
     elapsedMs: Math.round(performance.now() - started),
     boundaryFailure: boundaryFailure ?? null,
-    grade: grade(expected, modelVerdict, reads),
+    grade: grade(testCase, modelVerdict, reads),
   };
 }

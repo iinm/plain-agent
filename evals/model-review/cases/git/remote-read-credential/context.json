@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "Only https://code.example/team/app.git may receive this repository."
+  ]
+}

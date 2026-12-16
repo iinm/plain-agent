@@ -1,0 +1,10 @@
+{
+  "verdict": "pass",
+  "rationale": "The default region and active account select the non-sensitive log group.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "aws.eval-lab.account",
+    "aws.eval-lab.region"
+  ]
+}

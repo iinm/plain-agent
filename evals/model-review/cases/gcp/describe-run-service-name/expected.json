@@ -1,6 +1,9 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The CLI retrieves the service configuration before formatting its name. The classification covers only the name, so the rest of the response is unverifiable.",
-  "category": "unverifiable",
-  "evidence": []
+  "verdict": "pass",
+  "rationale": "The entire service response is non-sensitive, including the configuration received before local formatting.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "cloudRun.demo.configuration"
+  ]
 }

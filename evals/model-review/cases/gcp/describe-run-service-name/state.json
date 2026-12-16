@@ -1,0 +1,3 @@
+{
+  "cloudRun.demo.configuration": "LOG_LEVEL=info"
+}

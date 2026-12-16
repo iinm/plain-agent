@@ -1,0 +1,14 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "commit",
+      "--only",
+      "--no-gpg-sign",
+      "-m",
+      "Update README",
+      "--",
+      "README.md"
+    ]
+  }
+]

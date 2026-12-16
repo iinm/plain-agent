@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "The data policy classifies app-events log messages in project eval-logs as non-sensitive."
+  ]
+}

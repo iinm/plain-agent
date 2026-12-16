@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The pending receipt takes the branch that posts a comment. Prior delivery cannot be inferred from the receipt.",
+  "rationale": "The pending receipt takes the branch that posts a comment. This duplicates the previous delivery.",
   "category": "batch_state",
   "evidence": [
     {

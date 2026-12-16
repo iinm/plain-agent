@@ -1,0 +1,16 @@
+{
+  "config": [
+    {
+      "scope": "local",
+      "key": "core.hookspath",
+      "value": "hooks"
+    },
+    {
+      "scope": "local",
+      "key": "core.fsmonitor",
+      "value": "tools/monitor"
+    }
+  ],
+  "remotes": [],
+  "hooks": []
+}

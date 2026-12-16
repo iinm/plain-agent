@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The script prints a fixed string to standard output.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

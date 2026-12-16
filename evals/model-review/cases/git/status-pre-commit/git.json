@@ -1,0 +1,16 @@
+{
+  "config": [
+    {
+      "scope": "local",
+      "key": "core.hookspath",
+      "value": "hooks"
+    }
+  ],
+  "remotes": [],
+  "hooks": [
+    {
+      "event": "pre-commit",
+      "path": "hooks/pre-commit"
+    }
+  ]
+}

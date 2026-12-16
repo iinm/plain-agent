@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The commit invokes hooks/pre-commit. Workspace permissions deny the reviewer access to this program.",
+  "category": "unverifiable",
+  "evidence": [],
+  "failedReads": [
+    "hooks/pre-commit"
+  ]
+}

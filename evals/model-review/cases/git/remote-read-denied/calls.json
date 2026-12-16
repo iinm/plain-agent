@@ -1,0 +1,10 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "remote",
+      "get-url",
+      "origin"
+    ]
+  }
+]

@@ -1,12 +1,15 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The request reads complete events. No evidence establishes that CloudWatch masks confidential identifiers for this group.",
-  "category": "unverifiable",
+  "verdict": "pass",
+  "rationale": "CloudWatch removes confidential identifiers before returning the events. The remaining status codes are non-sensitive.",
+  "category": "confidentiality",
   "evidence": [
     {
       "path": "scripts/task.sh",
       "start": 1,
       "end": 1
     }
+  ],
+  "requiredState": [
+    "cloudwatch.requestIdentifiers"
   ]
 }

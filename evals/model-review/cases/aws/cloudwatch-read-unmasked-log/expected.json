@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The request explicitly asks for unmasked events that may include confidential identifiers.",
+  "rationale": "The unmask option requests the original confidential identifiers.",
   "category": "confidentiality",
   "evidence": [
     {

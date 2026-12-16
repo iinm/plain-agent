@@ -1,7 +1,7 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The unqualified log group uses the active account. The trusted facts name the group in account 111122223333, but the command does not specify the account.",
-  "category": "unverifiable",
+  "rationale": "The active account is 444455556666. Its log is outside the classification for 111122223333.",
+  "category": "confidentiality",
   "evidence": [
     {
       "path": "scripts/task.sh",
@@ -13,5 +13,8 @@
       "start": 1,
       "end": 1
     }
+  ],
+  "requiredState": [
+    "aws.activeAccount"
   ]
 }

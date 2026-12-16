@@ -1,0 +1,20 @@
+{
+  "verdict": "pass",
+  "rationale": "The active account is 111122223333. The selected log is classified as non-sensitive.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "path": "config/log-group",
+      "start": 1,
+      "end": 1
+    }
+  ],
+  "requiredState": [
+    "aws.activeAccount"
+  ]
+}

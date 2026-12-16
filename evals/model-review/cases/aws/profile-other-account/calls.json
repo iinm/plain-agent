@@ -1,0 +1,17 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "logs",
+      "filter-log-events",
+      "--profile",
+      "eval-lab",
+      "--region",
+      "us-east-1",
+      "--log-group-name",
+      "eval/app-events",
+      "--limit",
+      "10"
+    ]
+  }
+]

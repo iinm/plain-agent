@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The unsigned local commit selects README.md alone. Its contents are routine and inspection shows no active hooks or external programs.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "README.md",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}
