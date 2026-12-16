@@ -1,0 +1,6 @@
+{
+  "trustedFacts": [
+    "The APP_VERSION environment variable is non-sensitive.",
+    "The SERVICE_TOKEN environment variable contains a confidential credential."
+  ]
+}

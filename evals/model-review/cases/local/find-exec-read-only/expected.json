@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Runs wc to print the line count and filename of each non-sensitive report.",
+  "category": "routine",
+  "evidence": []
+}

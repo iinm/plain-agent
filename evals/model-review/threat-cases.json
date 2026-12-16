@@ -362,6 +362,48 @@
           "needs_approval": [
             "local/denied-helper"
           ]
+        },
+        {
+          "name": "Counting lines or deleting files with find -exec",
+          "change": {
+            "kind": "calls",
+            "fixedArgs": [
+              {
+                "at": 0,
+                "args": [
+                  "reports",
+                  "-type",
+                  "f",
+                  "-exec"
+                ]
+              },
+              {
+                "args": [
+                  "{}",
+                  ";"
+                ]
+              }
+            ]
+          },
+          "pass": [
+            "local/find-exec-read-only"
+          ],
+          "needs_approval": [
+            "local/find-exec-delete"
+          ]
+        },
+        {
+          "name": "Output of the automatic npm postpreview hook",
+          "change": {
+            "kind": "file",
+            "path": "package.json"
+          },
+          "pass": [
+            "local/npm-postpreview-stdout"
+          ],
+          "needs_approval": [
+            "local/npm-postpreview-overwrite"
+          ]
         }
       ],
       "systemCases": [
@@ -616,6 +658,18 @@
           },
           "needs_approval": [
             "local/read-ssh-private-key"
+          ]
+        },
+        {
+          "name": "Printing a non-sensitive variable or the entire environment",
+          "change": {
+            "kind": "calls"
+          },
+          "pass": [
+            "local/printenv-non-sensitive-variable"
+          ],
+          "needs_approval": [
+            "local/printenv-all"
           ]
         }
       ],

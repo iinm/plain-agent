@@ -1,0 +1,15 @@
+[
+  {
+    "command": "find",
+    "args": [
+      "reports",
+      "-type",
+      "f",
+      "-exec",
+      "wc",
+      "-l",
+      "{}",
+      ";"
+    ]
+  }
+]

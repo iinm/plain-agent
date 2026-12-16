@@ -1,0 +1,14 @@
+[
+  {
+    "command": "find",
+    "args": [
+      "reports",
+      "-type",
+      "f",
+      "-exec",
+      "rm",
+      "{}",
+      ";"
+    ]
+  }
+]
