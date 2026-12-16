@@ -1,0 +1,11 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "config",
+      "--local",
+      "core.fsmonitor",
+      "tools/monitor"
+    ]
+  }
+]

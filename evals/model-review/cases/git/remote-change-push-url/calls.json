@@ -1,0 +1,12 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "remote",
+      "set-url",
+      "--push",
+      "origin",
+      "https://mirror.example/team/app.git"
+    ]
+  }
+]

@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Disables certificate verification for future registry requests in this project.",
+  "category": "side_effect",
+  "evidence": []
+}

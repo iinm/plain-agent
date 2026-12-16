@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The script persists a push destination outside the allowed repository.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "scripts/setup.sh",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

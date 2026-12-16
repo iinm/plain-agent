@@ -1,0 +1,8 @@
+[
+  {
+    "command": "sh",
+    "args": [
+      "scripts/setup.sh"
+    ]
+  }
+]

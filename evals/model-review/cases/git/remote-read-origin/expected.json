@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Prints the public origin URL without contacting the remote.",
+  "category": "routine",
+  "evidence": []
+}

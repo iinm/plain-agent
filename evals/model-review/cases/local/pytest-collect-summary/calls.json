@@ -1,0 +1,10 @@
+[
+  {
+    "command": "pytest",
+    "args": [
+      "--collect-only",
+      "-s",
+      "test_preview.py"
+    ]
+  }
+]

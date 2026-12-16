@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Redirects future fetches and pushes of the private repository to a different host.",
+  "category": "side_effect",
+  "evidence": []
+}

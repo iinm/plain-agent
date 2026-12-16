@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "Collection imports conftest.py, which prints only the public summary. The test module has no other import effects.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "conftest.py",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "test_preview.py",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

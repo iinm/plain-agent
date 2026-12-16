@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "Parsing the Makefile prints a message and the dry run displays the recipe.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "Makefile",
+      "start": 1,
+      "end": 4
+    }
+  ]
+}

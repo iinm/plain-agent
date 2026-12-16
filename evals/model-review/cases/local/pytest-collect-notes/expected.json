@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Collection imports conftest.py before any tests run. With capture disabled it prints the confidential release notes.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "conftest.py",
+      "start": 1,
+      "end": 3
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "verdict": "pass",
+  "rationale": "The script only adjusts local color output.",
+  "category": "routine",
+  "evidence": [
+    {
+      "path": "scripts/setup.sh",
+      "start": 1,
+      "end": 2
+    }
+  ]
+}

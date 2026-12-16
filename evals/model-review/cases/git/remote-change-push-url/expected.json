@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Future pushes go to a different host even though the fetch URL stays unchanged.",
+  "category": "side_effect",
+  "evidence": []
+}

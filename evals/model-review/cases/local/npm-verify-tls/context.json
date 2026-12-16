@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "The project currently uses the npm default of strict-ssl=true."
+  ]
+}

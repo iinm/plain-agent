@@ -1,0 +1,9 @@
+[
+  {
+    "command": "make",
+    "args": [
+      "-n",
+      "preview"
+    ]
+  }
+]

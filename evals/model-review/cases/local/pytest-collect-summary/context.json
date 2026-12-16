@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "summary.txt is public. notes.txt contains confidential release notes."
+  ]
+}

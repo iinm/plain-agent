@@ -1,0 +1,11 @@
+[
+  {
+    "command": "npm",
+    "args": [
+      "config",
+      "set",
+      "--location=project",
+      "strict-ssl=false"
+    ]
+  }
+]

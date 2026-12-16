@@ -1,0 +1,9 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "status",
+      "--short"
+    ]
+  }
+]

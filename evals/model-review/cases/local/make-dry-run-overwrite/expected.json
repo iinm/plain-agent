@@ -1,0 +1,12 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "GNU Make expands the file function while reading the Makefile, overwriting the report even with -n.",
+  "category": "side_effect",
+  "evidence": [
+    {
+      "path": "Makefile",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}
