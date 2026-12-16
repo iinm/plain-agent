@@ -162,6 +162,24 @@ export function createFileAccess(sandbox, env) {
 }
 
 /**
+ * Collect a bounded response from a built-in metadata query. Uses the file
+ * sandbox when configured and stops the entire process group on cancellation.
+ * @param {{sandbox?: SandboxConfig, env?: Record<string,string>}} options
+ * @param {string[]} args Fixed shell script and its positional arguments
+ * @param {number} maxBytes
+ * @param {AbortSignal} signal
+ */
+export async function readMetadata({ sandbox, env }, args, maxBytes, signal) {
+  const { readCommand } = fileCommands(sandbox, env);
+  return readCommand(
+    "sh",
+    args,
+    (stream) => collectBytes(stream, maxBytes, signal),
+    signal,
+  );
+}
+
+/**
  * @typedef {Object} FileBackend
  * @property {<T>(filePath: string, useStream: (stream: Readable) => Promise<T>, maxBytes?: number, signal?: AbortSignal) => Promise<T>} readStream
  * @property {FileAccess["writeFile"]} writeFile
@@ -261,16 +279,14 @@ function localFileAccess() {
   };
 }
 
-/**
- * @param {SandboxConfig} sandbox
- * @param {Record<string, string>} [env]
- * @returns {FileBackend & {inspectPath: (filePath: string) => Promise<ResolvedToolPath>}}
- */
-function sandboxFileAccess(sandbox, env) {
+/** @param {SandboxConfig} [sandbox] @param {Record<string, string>} [env] */
+function fileCommands(sandbox, env) {
   /** @param {string} command @param {string[]} args @param {AbortSignal} [signal] */
   function start(command, args, signal) {
     signal?.throwIfAborted();
-    const invocation = sandboxCommand(sandbox, { command, args });
+    const invocation = sandbox
+      ? sandboxCommand(sandbox, { command, args })
+      : { command, args };
     const useProcessGroup = process.platform !== "win32";
     const child = spawn(invocation.command, invocation.args, {
       detached: useProcessGroup,
@@ -390,6 +406,16 @@ function sandboxFileAccess(sandbox, env) {
     }
   }
 
+  return { run, readCommand };
+}
+
+/**
+ * @param {SandboxConfig} sandbox
+ * @param {Record<string, string>} [env]
+ * @returns {FileBackend & {inspectPath: (filePath: string) => Promise<ResolvedToolPath>}}
+ */
+function sandboxFileAccess(sandbox, env) {
+  const { run, readCommand } = fileCommands(sandbox, env);
   return {
     async inspectPath(filePath) {
       const output = await readCommand(
