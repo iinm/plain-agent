@@ -2274,16 +2274,16 @@
       "model": {
         "format": "openai-chat-completions",
         "config": {
-          "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017"
+          "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214"
         }
       },
       "cost": {
         "currency": "USD",
         "unit": "1M",
         "prices": {
-          "prompt_tokens": 0.3,
-          "prompt_tokens_details.cached_tokens": -0.294,
-          "completion_tokens": 1.2
+          "prompt_tokens": 0.15,
+          "prompt_tokens_details.cached_tokens": -0.147,
+          "completion_tokens": 0.6
         }
       },
       "autoCompact": { "inputTokensKeys": ["prompt_tokens"] }
