@@ -65,7 +65,7 @@ test("inspects execution settings and resolved destinations inside the sandbox",
   const updated = await inspect();
 
   // then:
-  assert.doesNotMatch(text, /private-value|extraheader|insteadOf/i);
+  assert.doesNotMatch(text, /private-value|extraheader/i);
   assert.equal(updated.text, text);
   assert.notEqual(updated.fingerprint, fingerprint);
   const { config, hooks: enabled, remotes } = JSON.parse(text);
@@ -109,6 +109,7 @@ test("reads executable hooks from the default directory and ignores samples", as
   // then:
   assert.deepEqual(JSON.parse(text), {
     directory: dir,
+    repositoryRoot: dir,
     config: [],
     hooks: [{ event: "pre-push", path: ".git/hooks/pre-push" }],
     remotes: [],
@@ -135,6 +136,7 @@ test("respects disabled hooks and settings read through an include", async (t) =
   // then:
   assert.deepEqual(JSON.parse(text), {
     directory: dir,
+    repositoryRoot: dir,
     config: [
       { scope: "local", key: "core.hookspath", value: "/dev/null" },
       { scope: "local", key: "core.fsmonitor", value: "false" },
@@ -144,19 +146,28 @@ test("respects disabled hooks and settings read through an include", async (t) =
   });
 });
 
-test("lists configured hooks on Git versions with hook list", async (t) => {
+test("lists enabled configured hooks or declines inspection on unsupported Git", async (t) => {
   // given:
   const { git, inspect } = await repository(t);
   const [, major, minor] = git("--version").split(/[ .]/).slice(1);
-  if (Number(major) < 2 || (Number(major) === 2 && Number(minor) < 54))
-    return t.skip("Git before 2.54");
+  const version = Number(major) * 100 + Number(minor);
   git("config", "hook.format.event", "pre-commit");
   git("config", "hook.format.command", "echo hidden-argument");
+  git("config", "hook.skipped.event", "pre-commit");
+  git("config", "hook.skipped.command", "true");
+  git("config", "hook.skipped.enabled", "false");
+  if (version >= 255) {
+    git("config", "hook.notify.event", "post-commit");
+    git("config", "hook.notify.command", "true");
+    git("config", "hook.post-commit.enabled", "false");
+  }
 
   // when:
-  const { text } = await inspect();
+  const snapshot = inspect();
 
   // then:
+  if (version < 254) return assert.rejects(snapshot);
+  const { text } = await snapshot;
   assert.deepEqual(JSON.parse(text).hooks, [
     { event: "pre-commit", scope: "local", name: "format" },
   ]);
@@ -211,6 +222,140 @@ test("external Git repositories require an allowed physical path and repository 
   await assert.rejects(allowed("missing"));
 });
 
+test("distinguishes a subdirectory from its worktree and checks both boundaries", async (t) => {
+  // given:
+  const { dir, git, inspect } = await repository(t);
+  await mkdir(path.join(dir, "sub"));
+  git("config", "core.fsmonitor", "tools/monitor");
+  const fromSub = createGitInspector({
+    sandbox: {
+      command: "sh",
+      args: [
+        "-c",
+        'cd "$1" && shift && exec "$@"',
+        "wrapper",
+        path.join(dir, "sub"),
+      ],
+    },
+  });
+
+  // when:
+  const snapshot = JSON.parse((await inspect("sub")).text);
+
+  // then:
+  assert.equal(snapshot.directory, path.join(dir, "sub"));
+  assert.equal(snapshot.repositoryRoot, dir);
+  assert.match(JSON.stringify(snapshot.config), /tools\/monitor/);
+  await assert.rejects(fromSub(new AbortController().signal));
+});
+
+test("tracks changes to URL rewrites even without named remotes, withholding both operands", async (t) => {
+  // given:
+  const { git, inspect } = await repository(t);
+  const name = "url.https://hidden@example.test/.insteadOf";
+  git("config", name, "build:");
+
+  // when:
+  const before = await inspect();
+  git("config", name, "work:");
+  const after = await inspect();
+
+  // then:
+  assert.match(before.text, /insteadof/);
+  assert.doesNotMatch(before.text, /hidden|build:/);
+  assert.equal(before.text, after.text);
+  assert.notEqual(before.fingerprint, after.fingerprint);
+});
+
+test("reports implicit remote selectors for the checked out branch", async (t) => {
+  // given:
+  const { git, inspect } = await repository(t);
+  const branch = git("symbolic-ref", "--short", "HEAD").trim();
+  git("config", "remote.origin.url", "https://code.test/demo.git");
+  git("config", `branch.${branch}.remote`, ".");
+  git("config", "branch.other.remote", "unrelated");
+  git("config", "remote.pushDefault", "origin");
+
+  // when:
+  const before = await inspect();
+  git("config", `branch.${branch}.remote`, "origin");
+  const after = await inspect();
+
+  // then:
+  assert.notEqual(before.fingerprint, after.fingerprint);
+  assert.doesNotMatch(after.text, /unrelated/);
+  assert.deepEqual(JSON.parse(after.text).config, [
+    { scope: "local", key: "branch.[current].remote", value: "origin" },
+    { scope: "local", key: "remote.pushdefault", value: "origin" },
+  ]);
+});
+
+test("declines inspection when execution secrets affect Git configuration", async () => {
+  // given:
+  const inspect = createGitInspector({ secretNames: ["GIT_CONFIG_GLOBAL"] });
+
+  // when:
+  const result = inspect(new AbortController().signal);
+
+  // then:
+  await assert.rejects(result, /environment differs/);
+});
+
+test("ambiguous hook directories and oversized results fail closed", async (t) => {
+  // given:
+  const { git, inspect } = await repository(t);
+  git("config", "core.hooksPath", "hooks\n");
+
+  // when / then:
+  await assert.rejects(inspect());
+  git("config", "core.hooksPath", "hooks");
+  git("config", "core.fsmonitor", "x".repeat(16385));
+  await assert.rejects(inspect(), /exceeds review limit/);
+});
+
+test("rechecks the location of Git metadata and custom hooks", async (t) => {
+  // given:
+  const { dir, git, inspect, inspectorFor } = await repository(t);
+  const other = await repository(t);
+  const hooks = path.join(other.dir, "shared-hooks");
+  await mkdir(hooks);
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  git("config", "core.hooksPath", hooks);
+  const linked = path.join(dir, "linked");
+  await mkdir(linked);
+  await writeFile(path.join(linked, ".git"), `gitdir: ${other.dir}/.git\n`);
+
+  // when:
+  const allowed = inspectorFor([other.dir]);
+  const { text } = await allowed();
+
+  // then:
+  assert.deepEqual(JSON.parse(text).hooks, [
+    { event: "pre-commit", path: path.join(hooks, "pre-commit") },
+  ]);
+  await assert.rejects(inspect());
+  await assert.rejects(inspect("linked"));
+});
+
+test("aborting inspection stops a waiting sandbox process", {
+  timeout: 3000,
+}, async () => {
+  // given:
+  const inspect = createGitInspector({
+    sandbox: { command: "sh", args: ["-c", "sleep 10 & wait", "wrapper"] },
+  });
+  const abort = new AbortController();
+  const pending = inspect(abort.signal);
+
+  // when:
+  abort.abort();
+
+  // then:
+  await assert.rejects(pending);
+});
+
 test("never falls back to host metadata on sandbox or repository failure", async (t) => {
   // given:
   const { dir, inspect } = await repository(t);
@@ -219,7 +364,9 @@ test("never falls back to host metadata on sandbox or repository failure", async
   // when / then:
   await assert.rejects(inspect());
   await assert.rejects(
-    createGitInspector({ command: "false" })(new AbortController().signal),
+    createGitInspector({ sandbox: { command: "false" } })(
+      new AbortController().signal,
+    ),
   );
   await assert.rejects(createGitInspector()(AbortSignal.abort()));
 });
@@ -243,11 +390,14 @@ async function repository(t) {
   git("init", "-q");
   /** @param {string[]} [allowedPaths] */
   function inspectorFor(allowedPaths = []) {
-    const inspector = createGitInspector(
-      { command: "sh", args: ["-c", 'cd "$HOME" && exec "$@"', "wrapper"] },
+    const inspector = createGitInspector({
+      sandbox: {
+        command: "sh",
+        args: ["-c", 'cd "$HOME" && exec "$@"', "wrapper"],
+      },
       env,
       allowedPaths,
-    );
+    });
     return (/** @type {string} */ directory = ".") =>
       inspector(new AbortController().signal, directory);
   }

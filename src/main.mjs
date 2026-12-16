@@ -427,11 +427,12 @@ export async function main(argv = process.argv) {
   const toolByName = new Map(tools.map((tool) => [tool.def.name, tool]));
 
   const toolUseApprover = createToolUseApprover({
-    inspectGit: createGitInspector(
-      appConfig.sandbox,
-      appConfig.tools?.execCommand?.env,
-      appConfig.autoApproval?.allowedPaths,
-    ),
+    inspectGit: createGitInspector({
+      sandbox: appConfig.sandbox,
+      env: appConfig.tools?.execCommand?.env,
+      secretNames: Object.keys(appConfig.tools?.execCommand?.secrets ?? {}),
+      allowedPaths: appConfig.autoApproval?.allowedPaths,
+    }),
     maxApprovals: appConfig.autoApproval?.maxApprovals ?? 50,
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],

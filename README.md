@@ -128,11 +128,13 @@ Configure what the agent can do automatically using a small DSL with regex match
 
 ### Git inspection during model review
 
-The reviewer can call `inspect_git` for each repository in a batch. The optional `directory` argument defaults to the working directory. For example, `git -C packages/ui status` corresponds to `inspect_git({"directory":"packages/ui"})`. For a separate workspace, use an absolute directory under `autoApproval.allowedPaths`. The inspector checks the physical path inside the sandbox and rejects parent traversal. It reports selected Git settings that can launch programs, each remote's resolved fetch and push URLs, and enabled hooks for standard Git events. It runs fixed queries in the selected directory through the configured sandbox when present. It does not run hooks, read hook bodies or contact remotes. The agent's ordinary tools and access to `.git` stay unchanged.
+Only the reviewer can call [`inspect_git`](src/inspectGit.mjs). It reports settings that can run programs, resolved remote URLs and enabled hooks. It never runs hooks, reads their bodies or contacts remotes. Hostnames and repository paths are visible. URL login details, queries, fragments and credential helper values are withheld.
 
-The reviewer receives metadata such as repository paths and hostnames. The tool strips URL login details, query strings and fragments, and withholds inline commands and credential helper values. If the results contain a configured secret, inspection fails, or the metadata changes before automatic approval, the batch requires manual approval. The reviewer must check any relevant scripts separately and request approval when their effects are unknown.
+The default target is the working directory. For `git -C packages/ui status`, the reviewer can request `inspect_git({"directory":"packages/ui"})`. Use an absolute path for a separate workspace. The repository root, Git metadata directories and hook directory must be within the workspace or `autoApproval.allowedPaths` in the configured sandbox. Parent traversal is rejected.
 
-Inspection requires a POSIX shell and Git with `--show-scope` support. Repositories with config-defined hook events also need `git hook list` (Git 2.54 or later). The reviewer rechecks each inspected directory before automatic approval. Explicit Git directory overrides, command-specific environments and earlier calls can change which settings apply.
+The reviewer checks relevant scripts with its existing file permissions. Unverifiable effects require approval. Automatic approval also requires successful reinspection of every inspected directory. Command-specific overrides may change which settings apply.
+
+Inspection requires a POSIX shell and Git with `--show-scope` support. Config-defined hook events require Git 2.54 or later.
 
 ### Path Validation
 

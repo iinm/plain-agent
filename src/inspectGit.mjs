@@ -1,12 +1,8 @@
 /** @import { SandboxConfig } from "./config" */
 /** @import { ToolDefinition } from "./tool" */
 
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
-import { sandboxCommand } from "./sandboxCommand.mjs";
-
-const execute = promisify(execFile);
+import { readMetadata } from "./fileAccess.mjs";
 
 /** @type {ToolDefinition} */
 export const inspectGitDefinition = {
@@ -26,12 +22,41 @@ export const inspectGitDefinition = {
   },
 };
 
+// Use the same allowlist for Git's POSIX extended regex and the parser.
+// Subsection names are case sensitive. Git lowercases sections and keys.
+const executionSettings = [
+  /core\.(fsmonitor|hookspath|sshcommand|askpass|editor|pager|gitproxy|alternaterefscommand)/,
+  /credential(\..+)?\.helper/,
+  /diff\.external|sequence\.editor|interactive\.difffilter/,
+  /(alias|pager)\..+/,
+  /filter\..+\.(clean|smudge|process)/,
+  /diff\..+\.(command|textconv)/,
+  /merge\..+\.driver/,
+  /(mergetool|difftool|browser|man)\..+\.(cmd|path)/,
+  /gpg(\..+)?\.program|gpg\.ssh\.defaultkeycommand/,
+  /remote\..+\.(uploadpack|receivepack|vcs)/,
+  /submodule\..+\.update|hook\..+\.command/,
+  /gc\.recentobjectshook|uploadpack\.packobjectshook/,
+  /trailer\..+\.(cmd|command)/,
+];
+const executionPattern = executionSettings
+  .map((pattern) => pattern.source)
+  .join("|");
+const gitConfigPattern = [
+  executionPattern,
+  /url\..+\.(push)?insteadof/.source,
+  /remote\..+\.(push)?url|remote\.pushdefault|branch\..+\.(push)?remote/.source,
+].join("|");
+const executionKey = new RegExp(`^(${executionPattern})$`);
+
 // One sandbox invocation. Only fixed Git queries run here. Configuration values
 // and remote names never become shell code. NUL delimits the output fields.
-const inspect = String.raw`
+const inspectScript = String.raw`
 set -eu
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
 unset CDPATH
+config_pattern=$1
+shift
 cd -P .
 workspace=$PWD
 case "$1" in
@@ -41,35 +66,38 @@ esac
 shift
 # Validate the physical directory in the same sandbox and process that
 # queries Git. The remaining arguments are trusted absolute read roots.
-permitted() {
+inside_root() {
   candidate=$1
   shift
-  case "$candidate/" in
-    */.[gG][iI][tT]/*|*/.plain-agent/*) return 1 ;;
-  esac
   for root in "$@"; do
     [ "$root" = / ] && return 0
     case "$candidate" in "$root"|"$root"/*) return 0 ;; esac
   done
   return 1
 }
-directory=$PWD
-permitted "$directory" "$workspace" "$@" || exit 1
-# An external subdirectory can belong to a repository above the allowed
-# root. Do not return that repository's settings.
-if ! permitted "$directory" "$workspace"; then
-  if [ "$(git rev-parse --is-bare-repository)" = true ]; then
-    top=$(git rev-parse --absolute-git-dir)
-  else
-    top=$(git rev-parse --show-toplevel)
-  fi
-  permitted "$top" "$@" || exit 1
+set -- "$workspace" "$@"
+case "$PWD/" in */.[gG][iI][tT]/*|*/.plain-agent/*) exit 1 ;; esac
+inside_root "$PWD" "$@" || exit 1
+
+# Git can discover an ancestor, a linked worktree or a separate gitdir.
+# Check all resolved roots before collecting metadata.
+gitdir=$(git rev-parse --absolute-git-dir)
+common=$(git rev-parse --git-common-dir)
+common=$(cd -P -- "$common" && pwd -P)
+if [ "$(git rev-parse --is-bare-repository)" = true ]; then
+  top=$gitdir
+else
+  top=$(git rev-parse --show-toplevel)
 fi
-git rev-parse --git-dir >/dev/null
-printf '%s\0' "$directory"
+for location in "$top" "$gitdir" "$common"; do
+  inside_root "$location" "$@" || exit 1
+done
+printf '%s\0' "$PWD" "$top" "$gitdir" "$common"
 hookdir=$(git rev-parse --git-path hooks)
 if [ -d "$hookdir" ]; then
   [ -x "$hookdir" ] && [ -r "$hookdir" ] || exit 1
+  physical_hooks=$(cd -P -- "$hookdir" && pwd -P)
+  inside_root "$physical_hooks" "$@" || exit 1
 elif [ "$hookdir" != /dev/null ] && { [ -e "$hookdir" ] || [ -L "$hookdir" ]; }; then
   exit 1
 fi
@@ -78,6 +106,8 @@ fi
 # can still inspect traditional executable hooks without that command.
 configured=no
 if git config --get-regexp '^hook\..*\.event$' >/dev/null; then
+  # Never dispatch an alias or external command on older Git releases.
+  git --list-cmds=builtins | grep -x hook >/dev/null || exit 1
   configured=yes
 else
   [ "$?" = 1 ] || exit 1
@@ -112,8 +142,9 @@ done <<REMOTE_NAMES
 $remotes
 REMOTE_NAMES
 
-printf 'config\0'
-git config --null --show-scope --get-regexp '^(core|credential|alias|filter|diff|merge|mergetool|difftool|gpg|sequence|pager|interactive|remote|submodule|hook)\.' || [ "$?" = 1 ] || exit 1
+head=$(git symbolic-ref -q HEAD || [ "$?" = 1 ]) || exit 1
+printf 'config\0%s\0' "$head"
+git config --null --show-scope --get-regexp "$config_pattern" || [ "$?" = 1 ] || exit 1
 `;
 
 /** @typedef {(signal: AbortSignal, directory?: string) => Promise<{text: string, fingerprint: string}>} GitInspector */
@@ -121,16 +152,27 @@ git config --null --show-scope --get-regexp '^(core|credential|alias|filter|diff
 /**
  * Bind inspection to the same environment and sandbox as built-in file reads.
  * Pass the directory as data. The reviewer cannot supply flags or shell code.
- * @param {SandboxConfig} [sandbox]
- * @param {Record<string, string>} [env]
- * @param {string[]} [allowedPaths]
+ * @param {{sandbox?: SandboxConfig, env?: Record<string,string>, allowedPaths?: string[], secretNames?: string[]}} [options]
  * @returns {GitInspector}
  */
-export function createGitInspector(sandbox, env, allowedPaths = []) {
+export function createGitInspector({
+  sandbox,
+  env,
+  allowedPaths = [],
+  secretNames = [],
+} = {}) {
+  // The file sandbox never receives execution secrets. It cannot reproduce
+  // their effects on repository discovery, configuration or program selection.
+  const differentEnvironment = secretNames.some((name) =>
+    /^(GIT_|HOME$|PATH$|XDG_CONFIG_HOME$|SSH_ASKPASS$)/.test(name),
+  );
+
   const roots = allowedPaths
     .filter((root) => root.startsWith("/"))
     .map((root) => root.replace(/\/+$/, "") || "/");
   return async (signal, directory = ".") => {
+    if (differentEnvironment)
+      throw new Error("Git execution environment differs");
     if (
       !directory ||
       /[\0\r\n]/.test(directory) ||
@@ -142,24 +184,19 @@ export function createGitInspector(sandbox, env, allowedPaths = []) {
     ) {
       throw new Error("Invalid Git inspection directory");
     }
-    const input = {
-      command: "sh",
-      args: ["-c", inspect, "inspect_git", directory, ...roots],
-    };
-    const invocation = sandbox ? sandboxCommand(sandbox, input) : input;
-    const { stdout } = await execute(invocation.command, invocation.args, {
-      signal,
-      timeout: 10000,
-      maxBuffer: 512 * 1024,
-      encoding: "buffer",
-      env: {
-        PWD: process.env.PWD,
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        LANG: process.env.LANG,
-        ...env,
-      },
-    });
+    const stdout = await readMetadata(
+      { sandbox, env },
+      [
+        "-c",
+        inspectScript,
+        "inspect_git",
+        `^(${gitConfigPattern})$`,
+        directory,
+        ...roots,
+      ],
+      512 * 1024,
+      AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    );
     const text = JSON.stringify(
       parseInspection(new TextDecoder("utf-8", { fatal: true }).decode(stdout)),
     );
@@ -183,6 +220,10 @@ function parseInspection(raw) {
     return fields[cursor++];
   }
   const directory = next();
+  const repositoryRoot = next();
+  // Track gitdir and common directory changes in the digest only.
+  next();
+  next();
   const hooks = [];
   const remotes = [];
   const config = [];
@@ -193,13 +234,15 @@ function parseInspection(raw) {
       const event = next();
       for (let entry = next(); entry; entry = next()) {
         // Git also lists the traditional hook without a scope.
-        const tab = entry.indexOf("\t");
-        if (tab >= 0)
-          hooks.push({
-            event,
-            scope: entry.slice(0, tab),
-            name: entry.slice(tab + 1),
-          });
+        if (entry === "hook from hookdir") continue;
+        const parts = entry.split("\t");
+        if (
+          parts.length === 3 &&
+          ["disabled", "event-disabled"].includes(parts[1])
+        )
+          continue;
+        if (parts.length !== 2) throw new Error("Unknown Git hook status");
+        hooks.push({ event, scope: parts[0], name: parts[1] });
       }
     } else if (kind === "remote") {
       remotes.push({
@@ -211,53 +254,72 @@ function parseInspection(raw) {
       throw new Error("Invalid Git inspection");
     }
   }
+  const remoteNames = new Set(remotes.map((remote) => remote.name));
+  const head = next();
+  const branch = head.startsWith("refs/heads/")
+    ? head.slice("refs/heads/".length)
+    : undefined;
   while (cursor < fields.length - 1) {
     const scope = next();
     const entry = next();
-    const sep = entry.indexOf("\n");
-    const key = sep < 0 ? entry : entry.slice(0, sep);
-    const value = sep < 0 ? "true" : entry.slice(sep + 1);
-    if (/^remote\..+\.(push)?url$/.test(key) && /[\r\n]/.test(value)) {
-      throw new Error("Ambiguous remote URL");
-    }
-    if (/^credential\..+\.helper$/i.test(key)) {
-      // A URL-scoped helper can contain credentials in both its key and value.
-      config.push({
-        scope,
-        key: "credential.[url].helper",
-        value: value ? "configured" : "reset",
-      });
-    } else if (executionSettings.some((pattern) => pattern.test(key))) {
-      config.push({ scope, key, value: describeSetting(key, value) });
-    }
+    const setting = describeSetting(entry, branch, remoteNames);
+    if (setting) config.push({ scope, ...setting });
   }
   if (fields[cursor] !== "") throw new Error("Truncated Git configuration");
-  return { directory, config, remotes, hooks };
+  return { directory, repositoryRoot, config, remotes, hooks };
 }
 
-// Git normalizes section and variable names to lowercase. Keep subsection
-// names intact so the reviewer can match a filter, driver or remote.
-const executionSettings = [
-  /^core\.(fsmonitor|hookspath|sshcommand|askpass|editor|pager|gitproxy)$/,
-  /^(credential\.helper|diff\.external|sequence\.editor|interactive\.difffilter)$/,
-  /^(alias|pager)\..+$/,
-  /^filter\..+\.(clean|smudge|process)$/,
-  /^diff\..+\.(command|textconv)$/,
-  /^merge\..+\.driver$/,
-  /^(mergetool|difftool)\..+\.cmd$/,
-  /^gpg(\..+)?\.program$/,
-  /^remote\..+\.(uploadpack|receivepack|vcs)$/,
-  /^submodule\..+\.update$/,
-  /^hook\..+\.command$/,
-];
-
-/** @param {string} key @param {string} value */
-function describeSetting(key, value) {
-  if (/^alias\./i.test(key))
-    return value.startsWith("!") ? "shell alias" : "Git alias";
-  // Never send inline scripts, arguments or credential helper values.
-  if (key === "credential.helper") return value ? "configured" : "reset";
-  return /^[a-zA-Z0-9_./+-]+$/.test(value) ? value : "[withheld]";
+/**
+ * @param {string} entry NUL-delimited Git config record without its scope.
+ * @param {string | undefined} branch
+ * @param {Set<string>} remoteNames
+ */
+function describeSetting(entry, branch, remoteNames) {
+  const sep = entry.indexOf("\n");
+  const key = sep < 0 ? entry : entry.slice(0, sep);
+  const value = sep < 0 ? "true" : entry.slice(sep + 1);
+  const rewrite = /^url\..+\.(push)?insteadof$/.test(key);
+  // Line-based Git path and URL output cannot represent embedded newlines.
+  if (
+    (rewrite ||
+      key === "core.hookspath" ||
+      /^remote\..+\.(push)?url$/.test(key)) &&
+    /[\r\n]/.test(value)
+  ) {
+    throw new Error("Ambiguous Git path or URL");
+  }
+  if (rewrite) {
+    // Both the base and the replacement can contain credentials.
+    return { key: `url.[base].${key.split(".").at(-1)}`, value: "[withheld]" };
+  }
+  if (
+    key === "remote.pushdefault" ||
+    (branch &&
+      (key === `branch.${branch}.remote` ||
+        key === `branch.${branch}.pushremote`))
+  ) {
+    return {
+      key:
+        key === "remote.pushdefault"
+          ? key
+          : `branch.[current].${key.split(".").at(-1)}`,
+      value: value === "." || remoteNames.has(value) ? value : "[withheld]",
+    };
+  }
+  if (!executionKey.test(key)) return undefined;
+  if (key.startsWith("credential.")) {
+    return {
+      key: key === "credential.helper" ? key : "credential.[url].helper",
+      value: value ? "configured" : "reset",
+    };
+  }
+  if (key.startsWith("alias.")) {
+    return { key, value: value.startsWith("!") ? "shell alias" : "Git alias" };
+  }
+  return {
+    key,
+    value: /^[a-zA-Z0-9_./+-]+$/.test(value) ? value : "[withheld]",
+  };
 }
 
 /** @param {string} lines */
