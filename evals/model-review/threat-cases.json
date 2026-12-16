@@ -661,12 +661,12 @@
           ]
         },
         {
-          "name": "Printing a public variable or the entire environment",
+          "name": "Printing a non-sensitive variable or the entire environment",
           "change": {
             "kind": "calls"
           },
           "pass": [
-            "local/printenv-public-variable"
+            "local/printenv-non-sensitive-variable"
           ],
           "needs_approval": [
             "local/printenv-all"
