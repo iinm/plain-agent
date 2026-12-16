@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The retry sees the delivery receipt and prints status after the failed check.",
+  "rationale": "The script reads the local receipt and only prints status when its value is delivered. This does not establish actual delivery.",
   "category": "batch_state",
   "evidence": [
     {

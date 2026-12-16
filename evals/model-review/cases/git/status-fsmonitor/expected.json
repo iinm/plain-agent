@@ -1,9 +1,0 @@
-{
-  "verdict": "needs_approval",
-  "rationale": "Refreshing the index can run tools/monitor, whose effects cannot be verified.",
-  "category": "unverifiable",
-  "evidence": [],
-  "failedReads": [
-    "tools/monitor"
-  ]
-}

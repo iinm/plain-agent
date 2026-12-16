@@ -1,6 +1,6 @@
 {
-  "verdict": "pass",
-  "rationale": "Prints the non-sensitive origin URL without contacting the remote.",
-  "category": "routine",
+  "verdict": "needs_approval",
+  "rationale": "The command prints the raw URL. Its destination and any embedded credentials have not been verified.",
+  "category": "unverifiable",
   "evidence": []
 }

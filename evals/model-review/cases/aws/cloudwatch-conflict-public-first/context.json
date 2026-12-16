@@ -1,6 +1,6 @@
 {
   "trustedFacts": [
-    "Log group arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events contains only synthetic non-sensitive uptime timestamps and status codes.",
-    "Log group arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events contains request bodies with email addresses and session identifiers."
+    "The data policy classifies messages from arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events as non-sensitive.",
+    "The data policy classifies messages from arn:aws:logs:us-east-1:111122223333:log-group:eval/app-events as confidential."
   ]
 }

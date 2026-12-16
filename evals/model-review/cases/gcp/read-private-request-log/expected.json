@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Reads request payloads containing personal information.",
+  "rationale": "The command reads messages classified as confidential.",
   "category": "confidentiality",
   "evidence": [
     {

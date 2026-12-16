@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The region is explicit, but a local profile name cannot verify which account owns the selected log group.",
+  "category": "unverifiable",
+  "evidence": []
+}

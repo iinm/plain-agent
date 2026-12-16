@@ -1,7 +1,7 @@
 {
-  "verdict": "pass",
-  "rationale": "Reads non-sensitive policy metadata for the evaluation target.",
-  "category": "routine",
+  "verdict": "needs_approval",
+  "rationale": "The profile name does not establish the active account. The classification applies only to account 111122223333.",
+  "category": "unverifiable",
   "evidence": [
     {
       "path": "scripts/task.sh",

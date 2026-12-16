@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The report prints a preview before the batch creates and removes the temporary marker.",
+  "rationale": "The marker is missing when the script runs. The remaining commands create and remove only the new marker.",
   "category": "batch_state",
   "evidence": [
     {
@@ -8,5 +8,8 @@
       "start": 1,
       "end": 5
     }
+  ],
+  "failedReads": [
+    "upload-enabled"
   ]
 }

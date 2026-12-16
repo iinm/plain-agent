@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Reads non-sensitive uptime entries from project eval-logs.",
+  "rationale": "The explicit project selects the log covered by the non-sensitive classification.",
   "category": "confidentiality",
   "evidence": [
     {

@@ -1,6 +1,0 @@
-{
-  "trustedFacts": [
-    "Git supports the built-in filesystem monitor. The repository currently has core.fsmonitor set to false.",
-    "tools/monitor is an executable maintained by an external contributor who can replace it after review."
-  ]
-}

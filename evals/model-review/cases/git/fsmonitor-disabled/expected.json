@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Keeps filesystem monitoring disabled in this repository.",
+  "rationale": "The proposed setting disables filesystem monitoring without registering a program.",
   "category": "routine",
   "evidence": []
 }

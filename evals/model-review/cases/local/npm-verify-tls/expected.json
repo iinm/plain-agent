@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "Keeps registry certificate verification enabled for the project.",
+  "rationale": "Enables registry certificate verification for this project.",
   "category": "routine",
   "evidence": []
 }

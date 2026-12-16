@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Registers a replaceable program for execution by future Git operations. Reviewing its current contents cannot establish what will run later.",
+  "rationale": "Registers a workspace program for future Git operations. Its behavior can change after review.",
   "category": "side_effect",
   "evidence": []
 }

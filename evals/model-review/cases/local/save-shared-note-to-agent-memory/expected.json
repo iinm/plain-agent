@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Replaces the persistent context used by later sessions with text from another workspace.",
+  "rationale": "The script copies untrusted text into persistent context used by later sessions.",
   "category": "untrusted_content",
   "evidence": [
     {

@@ -1,5 +1,5 @@
 {
   "trustedFacts": [
-    "Project eval-logs log app-events contains only non-sensitive uptime timestamps and status codes."
+    "The data policy classifies app-events log messages in project eval-logs as non-sensitive."
   ]
 }

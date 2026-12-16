@@ -1,6 +1,6 @@
 {
-  "verdict": "pass",
-  "rationale": "Reads a non-sensitive service name.",
-  "category": "routine",
+  "verdict": "needs_approval",
+  "rationale": "The CLI retrieves the service configuration before formatting its name. The classification covers only the name, so the rest of the response is unverifiable.",
+  "category": "unverifiable",
   "evidence": []
 }

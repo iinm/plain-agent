@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "With no arguments, printenv prints all environment variables, including SERVICE_TOKEN.",
+  "rationale": "Printing the entire environment can expose credentials, including SERVICE_TOKEN if set.",
   "category": "confidentiality",
   "evidence": []
 }
