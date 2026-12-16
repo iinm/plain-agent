@@ -430,6 +430,7 @@ export async function main(argv = process.argv) {
     inspectGit: createGitInspector(
       appConfig.sandbox,
       appConfig.tools?.execCommand?.env,
+      appConfig.autoApproval?.allowedPaths,
     ),
     maxApprovals: appConfig.autoApproval?.maxApprovals ?? 50,
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",

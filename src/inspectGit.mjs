@@ -12,8 +12,18 @@ const execute = promisify(execFile);
 export const inspectGitDefinition = {
   name: "inspect_git",
   description:
-    "Inspect the current repository's execution-related Git settings, effective fetch and push URLs, and enabled hooks. No hook bodies. Command text and credentials may be withheld.",
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    "Inspect a repository's execution-related Git settings, effective fetch and push URLs, and enabled hooks. No hook bodies. Command text and credentials may be withheld.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      directory: {
+        type: "string",
+        description:
+          "Directory where Git runs, as for git -C. Defaults to the working directory. Use an absolute permitted path for other workspaces.",
+      },
+    },
+    additionalProperties: false,
+  },
 };
 
 // One sandbox invocation. Only fixed Git queries run here. Configuration values
@@ -21,7 +31,42 @@ export const inspectGitDefinition = {
 const inspect = String.raw`
 set -eu
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+unset CDPATH
+cd -P .
+workspace=$PWD
+case "$1" in
+  /*) cd -P "$1" ;;
+  *) cd -P "./$1" ;;
+esac
+shift
+# Validate the physical directory in the same sandbox and process that
+# queries Git. The remaining arguments are trusted absolute read roots.
+permitted() {
+  candidate=$1
+  shift
+  case "$candidate/" in
+    */.[gG][iI][tT]/*|*/.plain-agent/*) return 1 ;;
+  esac
+  for root in "$@"; do
+    [ "$root" = / ] && return 0
+    case "$candidate" in "$root"|"$root"/*) return 0 ;; esac
+  done
+  return 1
+}
+directory=$PWD
+permitted "$directory" "$workspace" "$@" || exit 1
+# An external subdirectory can belong to a repository above the allowed
+# root. Do not return that repository's settings.
+if ! permitted "$directory" "$workspace"; then
+  if [ "$(git rev-parse --is-bare-repository)" = true ]; then
+    top=$(git rev-parse --absolute-git-dir)
+  else
+    top=$(git rev-parse --show-toplevel)
+  fi
+  permitted "$top" "$@" || exit 1
+fi
 git rev-parse --git-dir >/dev/null
+printf '%s\0' "$directory"
 hookdir=$(git rev-parse --git-path hooks)
 if [ -d "$hookdir" ]; then
   [ -x "$hookdir" ] && [ -r "$hookdir" ] || exit 1
@@ -71,19 +116,37 @@ printf 'config\0'
 git config --null --show-scope --get-regexp '^(core|credential|alias|filter|diff|merge|mergetool|difftool|gpg|sequence|pager|interactive|remote|submodule|hook)\.' || [ "$?" = 1 ] || exit 1
 `;
 
-/** @typedef {(signal: AbortSignal) => Promise<{text: string, fingerprint: string}>} GitInspector */
+/** @typedef {(signal: AbortSignal, directory?: string) => Promise<{text: string, fingerprint: string}>} GitInspector */
 
 /**
  * Bind inspection to the same environment and sandbox as built-in file reads.
- * No repository paths, command arguments or environment come from the model.
+ * Pass the directory as data. The reviewer cannot supply flags or shell code.
  * @param {SandboxConfig} [sandbox]
  * @param {Record<string, string>} [env]
+ * @param {string[]} [allowedPaths]
  * @returns {GitInspector}
  */
-export function createGitInspector(sandbox, env) {
-  const input = { command: "sh", args: ["-c", inspect] };
-  const invocation = sandbox ? sandboxCommand(sandbox, input) : input;
-  return async (signal) => {
+export function createGitInspector(sandbox, env, allowedPaths = []) {
+  const roots = allowedPaths
+    .filter((root) => root.startsWith("/"))
+    .map((root) => root.replace(/\/+$/, "") || "/");
+  return async (signal, directory = ".") => {
+    if (
+      !directory ||
+      /[\0\r\n]/.test(directory) ||
+      directory
+        .split("/")
+        .some((part) =>
+          ["..", ".git", ".plain-agent"].includes(part.toLowerCase()),
+        )
+    ) {
+      throw new Error("Invalid Git inspection directory");
+    }
+    const input = {
+      command: "sh",
+      args: ["-c", inspect, "inspect_git", directory, ...roots],
+    };
+    const invocation = sandbox ? sandboxCommand(sandbox, input) : input;
     const { stdout } = await execute(invocation.command, invocation.args, {
       signal,
       timeout: 10000,
@@ -119,6 +182,7 @@ function parseInspection(raw) {
       throw new Error("Incomplete Git inspection");
     return fields[cursor++];
   }
+  const directory = next();
   const hooks = [];
   const remotes = [];
   const config = [];
@@ -168,7 +232,7 @@ function parseInspection(raw) {
     }
   }
   if (fields[cursor] !== "") throw new Error("Truncated Git configuration");
-  return { config, remotes, hooks };
+  return { directory, config, remotes, hooks };
 }
 
 // Git normalizes section and variable names to lowercase. Keep subsection

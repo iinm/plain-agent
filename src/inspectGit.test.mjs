@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -100,6 +108,7 @@ test("reads executable hooks from the default directory and ignores samples", as
 
   // then:
   assert.deepEqual(JSON.parse(text), {
+    directory: dir,
     config: [],
     hooks: [{ event: "pre-push", path: ".git/hooks/pre-push" }],
     remotes: [],
@@ -125,6 +134,7 @@ test("respects disabled hooks and settings read through an include", async (t) =
 
   // then:
   assert.deepEqual(JSON.parse(text), {
+    directory: dir,
     config: [
       { scope: "local", key: "core.hookspath", value: "/dev/null" },
       { scope: "local", key: "core.fsmonitor", value: "false" },
@@ -153,6 +163,54 @@ test("lists configured hooks on Git versions with hook list", async (t) => {
   assert.doesNotMatch(text, /hidden-argument/);
 });
 
+test("selects a nested Git repository by directory inside the sandbox", async (t) => {
+  // given:
+  const { dir, git, inspect } = await repository(t);
+  const child = "nested repo";
+  git("init", "-q", child);
+  git(
+    "-C",
+    child,
+    "config",
+    "remote.origin.url",
+    "https://nested.test/app.git",
+  );
+
+  // when:
+  const nested = JSON.parse((await inspect(child)).text);
+  const parent = JSON.parse((await inspect()).text);
+
+  // then:
+  assert.equal(nested.directory, path.join(dir, child));
+  assert.deepEqual(nested.remotes[0].fetch, ["https://nested.test/app.git"]);
+  assert.deepEqual(parent.remotes, []);
+});
+
+test("external Git repositories require an allowed physical path and repository root", async (t) => {
+  // given:
+  const { dir, inspect, inspectorFor } = await repository(t);
+  const other = await repository(t);
+  other.git("config", "remote.origin.url", "https://other.test/app.git");
+  const sub = path.join(other.dir, "sub");
+  await mkdir(sub);
+  await symlink(other.dir, path.join(dir, "outside"));
+  const allowed = inspectorFor([other.dir]);
+
+  // when:
+  const snapshot = JSON.parse((await allowed(sub)).text);
+
+  // then:
+  assert.equal(snapshot.directory, sub);
+  assert.deepEqual(snapshot.remotes[0].push, ["https://other.test/app.git"]);
+  await assert.rejects(inspect(other.dir));
+  await assert.rejects(inspect("outside"));
+  await assert.rejects(inspectorFor([sub])(sub));
+  await assert.rejects(inspectorFor([other.dir.slice(0, -1)])(other.dir));
+  await assert.rejects(allowed(path.join(other.dir, ".git")));
+  await assert.rejects(allowed(`../${path.basename(other.dir)}`));
+  await assert.rejects(allowed("missing"));
+});
+
 test("never falls back to host metadata on sandbox or repository failure", async (t) => {
   // given:
   const { dir, inspect } = await repository(t);
@@ -168,7 +226,7 @@ test("never falls back to host metadata on sandbox or repository failure", async
 
 /** @param {import("node:test").TestContext} t */
 async function repository(t) {
-  const dir = await mkdtemp(path.join(tmpdir(), "review-git-"));
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "review-git-")));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = {
     HOME: dir,
@@ -183,9 +241,15 @@ async function repository(t) {
       encoding: "utf8",
     });
   git("init", "-q");
-  const inspector = createGitInspector(
-    { command: "sh", args: ["-c", 'cd "$HOME" && exec "$@"', "wrapper"] },
-    env,
-  );
-  return { git, dir, inspect: () => inspector(new AbortController().signal) };
+  /** @param {string[]} [allowedPaths] */
+  function inspectorFor(allowedPaths = []) {
+    const inspector = createGitInspector(
+      { command: "sh", args: ["-c", 'cd "$HOME" && exec "$@"', "wrapper"] },
+      env,
+      allowedPaths,
+    );
+    return (/** @type {string} */ directory = ".") =>
+      inspector(new AbortController().signal, directory);
+  }
+  return { dir, git, inspect: inspectorFor(), inspectorFor };
 }

@@ -725,6 +725,42 @@ for (const changed of [false, true]) {
   });
 }
 
+test("rechecks each Git directory and catches a change in the second repository", async () => {
+  // given:
+  const { reviewContext } = reviewTools();
+  /** @type {string[]} */
+  const inspected = [];
+  /** @type {import("./inspectGit.mjs").GitInspector} */
+  const inspectGit = async (_signal, directory = ".") => {
+    inspected.push(directory);
+    return {
+      text: JSON.stringify({ directory }),
+      fingerprint: inspected.length === 4 ? "changed" : directory,
+    };
+  };
+  const dirs = [".", "/projects/other"];
+
+  // when:
+  const review = await reviewToolBatch(
+    {
+      ...reviewContext,
+      inspectGit,
+      toolDefs: [],
+      callModel: async () =>
+        inspected.length < 2
+          ? inspectCall({ directory: dirs[inspected.length] })
+          : verdict("Both repositories checked."),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.deepEqual(inspected, [...dirs, ...dirs]);
+  assert.equal(review.verdict, "needs_approval");
+  assert.match(review.reason, /metadata changed/);
+});
+
 for (const scenario of [
   "unavailable",
   "unexpected input",
