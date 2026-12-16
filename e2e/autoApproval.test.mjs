@@ -203,9 +203,14 @@ describe("auto-approval", () => {
           case 1:
             return sseToolCallsResponse(proposedCalls);
           case 2:
-            return sseToolCallResponse("inspect", "read_file", {
-              filePath: scriptPath,
-            });
+            return sseToolCallsResponse([
+              {
+                toolCallId: "inspect",
+                toolName: "read_file",
+                args: { filePath: scriptPath },
+              },
+              { toolCallId: "metadata", toolName: "inspect_git", args: {} },
+            ]);
           case 3:
             return sseTextResponse(
               verdict === "invalid"
@@ -241,13 +246,14 @@ describe("auto-approval", () => {
         proc.stdin.write("y\n");
       }
       await waitForOutput(output, /reviewed-batch-done/, 3000);
+      assert.doesNotMatch(requests[0], /inspect_git/);
       const reviewRequest = JSON.parse(requests[1]);
       assert.deepEqual(
         reviewRequest.tools.map(
           (/** @type {{ function: { name: string } }} */ tool) =>
             tool.function.name,
         ),
-        ["read_file"],
+        ["read_file", "inspect_git"],
       );
       const batch = JSON.parse(reviewRequest.messages[1].content[0].text);
       assert.match(batch.toolDescriptions.exec_command, /Run a command/);
@@ -263,7 +269,13 @@ describe("auto-approval", () => {
         proposedCalls.map(({ toolName, args }) => ({ toolName, input: args })),
       );
       assert.ok(requests[2].includes(`1:${lineHash(script)}|`));
+      const metadata = JSON.parse(requests[2]).messages.find(
+        (/** @type {{tool_call_id?:string}} */ message) =>
+          message.tool_call_id === "metadata",
+      );
+      assert.match(JSON.stringify(metadata.content), /hooks/);
       const finalRequest = requests.at(-1);
+      assert.doesNotMatch(finalRequest ?? "", /inspect_git/);
       assert.ok(finalRequest?.includes("reviewed script ran"));
       assert.ok(!finalRequest?.includes('"tool_call_id":"inspect"'));
       if (!needsApproval) {

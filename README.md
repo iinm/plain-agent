@@ -126,6 +126,14 @@ Configure what the agent can do automatically using a small DSL with regex match
 }
 ```
 
+### Git inspection during model review
+
+The reviewer can call `inspect_git` with no arguments. It reports selected Git settings that can launch programs, each remote's resolved fetch and push URLs, and enabled hooks for standard Git events. It runs fixed queries in the working directory through the configured sandbox when present. It does not run hooks, read hook bodies or contact remotes. The agent's ordinary tools and access to `.git` stay unchanged.
+
+The reviewer receives metadata such as repository paths and hostnames. The tool strips URL login details, query strings and fragments, and withholds inline commands and credential helper values. If the results contain a configured secret, inspection fails, or the metadata changes before automatic approval, the batch requires manual approval. The reviewer must check any relevant scripts separately and request approval when their effects are unknown.
+
+Inspection requires a POSIX shell and Git with `--show-scope` support. Repositories with config-defined hook events also need `git hook list` (Git 2.54 or later). The snapshot describes the current repository. Overrides such as `git -C`, command-specific environments and earlier calls can change which settings apply.
+
 ### Path Validation
 
 String values in tool inputs are treated as file paths and validated against these rules. This takes precedence over `autoApproval`: even if a pattern marks an action as `allow`, a validation failure falls back to `defaultAction`.

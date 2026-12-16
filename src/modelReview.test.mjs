@@ -685,6 +685,102 @@ test("returns manual approval on pause without waiting for a verdict", async () 
   });
 });
 
+for (const changed of [false, true]) {
+  test(`reviewer rechecks ${changed ? "changed" : "stable"} Git metadata before approval`, async () => {
+    // given:
+    const { reviewContext, readTool } = reviewTools();
+    const toolDefs = [readTool.def];
+    let inspections = 0;
+    let requests = 0;
+    let reply = "";
+    const inspectGit = async () => ({
+      text: '{"hooks":[]}',
+      fingerprint:
+        ++inspections === 1 || !changed ? "original-digest" : "updated-digest",
+    });
+    /** @type {CallModel} */
+    const callModel = async ({ tools, messages }) => {
+      assert.deepEqual(
+        tools?.map(({ name }) => name),
+        ["read_file", "inspect_git"],
+      );
+      if (++requests === 1) return inspectCall();
+      reply = JSON.stringify(messages.at(-1));
+      return verdict("No relevant hook.");
+    };
+
+    // when:
+    const result = await reviewToolBatch(
+      { ...reviewContext, toolDefs, inspectGit, callModel },
+      [command],
+      decisions,
+    );
+
+    // then:
+    assert.equal(result.verdict, changed ? "needs_approval" : "pass");
+    assert.equal(inspections, 2);
+    assert.match(reply, /hooks/);
+    assert.doesNotMatch(reply, /digest/);
+    assert.deepEqual(toolDefs, [readTool.def]);
+  });
+}
+
+for (const scenario of [
+  "unavailable",
+  "unexpected input",
+  "failed",
+  "secret",
+]) {
+  test(`Git inspection requires approval when ${scenario}`, async () => {
+    // given:
+    const { reviewContext, execTool } = reviewTools();
+    execTool.maskSecrets = createSecretMasker({ token: "configured-secret" });
+    let requests = 0;
+    let inspections = 0;
+    const inspectGit = async () => {
+      inspections++;
+      if (scenario === "failed") throw new Error("sensitive stderr");
+      return { text: "configured-secret", fingerprint: "digest" };
+    };
+
+    // when:
+    const result = await reviewToolBatch(
+      {
+        ...reviewContext,
+        toolDefs: [],
+        inspectGit: scenario === "unavailable" ? undefined : inspectGit,
+        callModel: async () =>
+          ++requests === 1
+            ? inspectCall(scenario === "unexpected input" ? { path: ".." } : {})
+            : verdict("Unexpected second request"),
+      },
+      [command],
+      decisions,
+    );
+
+    // then:
+    assert.equal(result.verdict, "needs_approval");
+    assert.equal(requests, 1);
+    assert.equal(
+      inspections,
+      scenario === "failed" || scenario === "secret" ? 1 : 0,
+    );
+    assert.doesNotMatch(result.reason, /configured-secret|sensitive stderr/);
+  });
+}
+
+/** @param {Record<string,unknown>} [input] @returns {import("./model").ModelOutput} */
+function inspectCall(input = {}) {
+  return {
+    message: {
+      role: "assistant",
+      content: [
+        { type: "tool_use", toolName: "inspect_git", toolUseId: "git", input },
+      ],
+    },
+  };
+}
+
 function reviewTools() {
   /** @type {Tool} */
   const readTool = {

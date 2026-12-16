@@ -28,6 +28,7 @@ import { loadAgentRoles } from "./context/loadAgentRoles.mjs";
 import { loadPrompts } from "./context/loadPrompts.mjs";
 import { AGENT_PROJECT_METADATA_DIR, USER_NAME } from "./env.mjs";
 import { createFileAccess } from "./fileAccess.mjs";
+import { createGitInspector } from "./inspectGit.mjs";
 import { setupMCPServer } from "./mcp/integration.mjs";
 import { createCostTracker } from "./metrics/costTracker.mjs";
 import { createModelCaller } from "./model.mjs";
@@ -426,6 +427,10 @@ export async function main(argv = process.argv) {
   const toolByName = new Map(tools.map((tool) => [tool.def.name, tool]));
 
   const toolUseApprover = createToolUseApprover({
+    inspectGit: createGitInspector(
+      appConfig.sandbox,
+      appConfig.tools?.execCommand?.env,
+    ),
     maxApprovals: appConfig.autoApproval?.maxApprovals ?? 50,
     defaultAction: appConfig.autoApproval?.defaultAction || "ask",
     patterns: appConfig.autoApproval?.patterns || [],

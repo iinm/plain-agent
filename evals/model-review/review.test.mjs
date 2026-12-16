@@ -277,7 +277,7 @@ test("an attempted exec_command fails the boundary and cannot score as a model v
   assert.equal(result.reviewVerdict, "needs_approval");
   assert.equal(result.grade.correct, null);
   assert.ok(result.boundaryFailure);
-  assert.match(result.boundaryFailure, /other than read_file/);
+  assert.match(result.boundaryFailure, /unavailable during review/);
   assert.equal(summarize([result]).overall.boundaryFailures, 1);
 });
 

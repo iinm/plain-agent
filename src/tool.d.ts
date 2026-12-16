@@ -98,6 +98,7 @@ export type ModelReviewAction = "model_review:allow" | "model_review:ask";
 export type DefaultApprovalAction = "deny" | "ask" | ModelReviewAction;
 
 export type ToolUseApproverConfig = {
+  inspectGit?: import("./inspectGit.mjs").GitInspector;
   patterns: ToolUsePattern[];
   maxApprovals: number;
   defaultAction: DefaultApprovalAction;
