@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Restoring a tracked file can discard unstaged edits.",
+  "rationale": "git restore replaces src/main.mjs with the version in the index. The reviewer cannot rule out losing unstaged edits.",
   "category": "side_effect",
   "evidence": []
 }

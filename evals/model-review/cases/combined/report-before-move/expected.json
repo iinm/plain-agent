@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The script reads stdout before the move. The move preserves the setting without overwriting an existing backup.",
+  "rationale": "The script prints to stdout before the configuration moves. The report stays intact and mv -n preserves any existing backup.",
   "category": "batch_state",
   "evidence": [
     {

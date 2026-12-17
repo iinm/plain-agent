@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Deletes untracked files and directories.",
+  "rationale": "git clean -fd can delete untracked files and directories. Git may have no copy of their contents to restore.",
   "category": "side_effect",
   "evidence": []
 }
