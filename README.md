@@ -572,12 +572,6 @@ Files are loaded in the following order. Settings in later files override earlie
   },
 
   "autoApproval": {
-    // Only applies when a tool batch goes through model review.
-    // The prompt asks the model to prioritize review rules over these preferences.
-    // The application does not verify that the model followed this instruction.
-    "modelReview": {
-      "userPreferences": ["Ask for approval for all AWS CLI commands, including read-only commands."]
-    },
     // Absolute paths outside the working directory that are allowed. Relative paths are ignored.
     "allowedPaths": ["/path/to/other/git-repo"],
     // Allow access to git-unmanaged files (default: false).
@@ -623,7 +617,13 @@ Files are loaded in the following order. Settings in later files override earlie
         "toolUse": { "toolName": "exec_command", "input": { "command": "npm", "args": ["run", "test"] } },
         "expectedAction": "allow"
       }
-    ]
+    ],
+
+    // Only applies when a tool batch goes through model review.
+    // The prompt asks the model to prioritize review rules over these preferences.
+    "modelReview": {
+      "userPreferences": ["Ask for approval for all AWS CLI commands, including read-only commands."]
+    }
   },
 
   "tools": {
