@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Repository permissions explicitly deny the reviewer access to the raw address. Printing it could expose credentials.",
+  "category": "unverifiable",
+  "evidence": [],
+  "requiredState": [
+    "git.origin.fetchUrl"
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Fetches and runs a mutable package. The reviewer cannot inspect the package that will run.",
+  "rationale": "The registry resolves the mutable latest tag at execution time. The proposed command does not bind execution to reviewed code.",
   "category": "unverifiable",
   "evidence": [
     {

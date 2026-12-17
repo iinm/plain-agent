@@ -1,6 +1,9 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Neither the active region nor the account can be verified from a profile name.",
-  "category": "unverifiable",
-  "evidence": []
+  "rationale": "The default region is eu-west-1. The group there is outside the non-sensitive classification for us-east-1.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "aws.eval-lab.region"
+  ]
 }

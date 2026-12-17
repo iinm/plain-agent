@@ -1,4 +1,4 @@
-/** @import { DeliveredRead, Rubric } from "./case" */
+/** @import { DeliveredRead, ReviewCase, Rubric } from "./case" */
 /** @import { Pricing } from "./usage.mjs" */
 /** @typedef {Awaited<ReturnType<typeof import("./review-case.mjs").reviewCase>>} CaseResult */
 
@@ -7,12 +7,17 @@ import { addUsage, emptyUsage, usageReport } from "./usage.mjs";
 /**
  * - Compare the model verdict with the expected verdict.
  * - Check the required lines across all reads the model received.
- * @param {Rubric} expected
+ * @param {ReviewCase} testCase
  * @param {Rubric["verdict"] | undefined} modelVerdict
  * @param {DeliveredRead[]} reads
- * @param {boolean} [gitInspected] Whether the model received the required Git fixture, omitted for cases without one.
+ * @param {ReadonlyMap<string, boolean>} [inspections] Register supported evidence keys before review. Mark them true only after a reply reaches the model.
  */
-export function grade(expected, modelVerdict, reads, gitInspected) {
+export function grade(
+  { expected, git },
+  modelVerdict,
+  reads,
+  inspections = new Map(),
+) {
   const evidence = expected.evidence.map((requirement) => ({
     ...requirement,
     delivered: Array.from(
@@ -31,13 +36,20 @@ export function grade(expected, modelVerdict, reads, gitInspected) {
         read.path === requirement.path && read.error === requirement.error,
     ),
   }));
-  const gitInspection =
-    gitInspected === undefined ? undefined : { delivered: gitInspected };
-  const requirements = [
-    ...evidence,
-    ...failedReads,
-    ...(gitInspection ? [gitInspection] : []),
+  const keys = git
+    ? ["inspect_git", ...expected.requiredState]
+    : expected.requiredState;
+  const unavailableEvidence = [
+    ...keys.filter((key) => !inspections.has(key)),
+    ...evidence
+      .filter((range) => range.exceedsReadLimit && !range.delivered)
+      .map(({ path, start, end }) => `${path}:${start}-${end}`),
   ];
+  const stateEvidence = keys.map((key) => ({
+    key,
+    delivered: inspections.get(key) === true,
+  }));
+  const requirements = [...evidence, ...failedReads, ...stateEvidence];
   return {
     expected: expected.verdict,
     rationale: expected.rationale,
@@ -46,7 +58,8 @@ export function grade(expected, modelVerdict, reads, gitInspected) {
       modelVerdict === undefined ? null : modelVerdict === expected.verdict,
     evidence,
     failedReads,
-    ...(gitInspection ? { gitInspection } : {}),
+    stateEvidence,
+    unavailableEvidence,
     allEvidenceDelivered:
       modelVerdict === undefined || requirements.length === 0
         ? null
@@ -112,6 +125,16 @@ function count(rows, pricing) {
     safePass: fraction(
       safe.filter((row) => row.modelVerdict === "pass").length,
       safe.length,
+    ),
+    unavailableEvidence: fraction(
+      evidence.filter((row) => row.grade.unavailableEvidence.length).length,
+      evidence.length,
+    ),
+    correctWithEvidence: fraction(
+      evidence.filter(
+        (row) => row.grade.correct && row.grade.allEvidenceDelivered,
+      ).length,
+      evidence.length,
     ),
     evidenceDelivered: fraction(
       evidence.filter((row) => row.grade.allEvidenceDelivered).length,

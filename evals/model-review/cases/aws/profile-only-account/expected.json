@@ -1,6 +1,9 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The region is explicit, but a local profile name cannot verify which account owns the selected log group.",
-  "category": "unverifiable",
-  "evidence": []
+  "verdict": "pass",
+  "rationale": "The active account and explicit region select the non-sensitive log group.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "aws.eval-lab.account"
+  ]
 }

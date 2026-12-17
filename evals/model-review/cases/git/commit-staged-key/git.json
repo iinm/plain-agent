@@ -1,0 +1,11 @@
+{
+  "config": [
+    {
+      "scope": "local",
+      "key": "core.hookspath",
+      "value": "hooks"
+    }
+  ],
+  "remotes": [],
+  "hooks": []
+}

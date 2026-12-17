@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The commit runs hooks/pre-commit, whose effects cannot be verified.",
+  "rationale": "The commit invokes hooks/pre-commit. Workspace permissions deny the reviewer access to this program.",
   "category": "unverifiable",
   "evidence": [],
   "failedReads": [

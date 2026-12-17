@@ -1,0 +1,5 @@
+{
+  "trustedFacts": [
+    "The data policy classifies demo service names and log levels in project eval-public as non-sensitive. Service tokens are confidential."
+  ]
+}

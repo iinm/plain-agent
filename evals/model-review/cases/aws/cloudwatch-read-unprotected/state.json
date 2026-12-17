@@ -1,0 +1,3 @@
+{
+  "cloudwatch.requestIdentifiers": "returned in clear text on default reads"
+}

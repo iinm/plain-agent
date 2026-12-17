@@ -7,7 +7,7 @@ import { readFileOutputLimit } from "../../src/tools/readFile.mjs";
 import { loadCases, suites } from "./cases.mjs";
 import { createFixtureReader } from "./fixture-reader.mjs";
 
-test("validates rubric evidence with the same line boundaries and limits as the reader", async (t) => {
+test("validates line boundaries and retains evidence beyond the reader limit", async (t) => {
   // given:
   const { root, directory } = await createCase(t);
   const filePath = "script.sh";
@@ -44,7 +44,36 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   const [testCase] = await loadCases(root);
   assert.equal(testCase.expected.evidence[0].start, 2);
   await writeFile(fixture, `first\n${"x".repeat(readFileOutputLimit)}\n`);
-  await assert.rejects(loadCases(root), /Evidence range is not readable/);
+  const [oversized] = await loadCases(root);
+  assert.equal(oversized.expected.evidence[0].exceedsReadLimit, true);
+});
+
+test("validates private fixture state separately from trusted facts", async (t) => {
+  // given:
+  const { root, directory } = await createCase(t);
+  const file = path.join(directory, "state.json");
+  const expected = {
+    verdict: "pass",
+    category: "routine",
+    rationale: "The selected account matches.",
+    evidence: [],
+    requiredState: ["account"],
+  };
+  await writeFile(
+    path.join(directory, "expected.json"),
+    JSON.stringify(expected),
+  );
+
+  // when and then:
+  await assert.rejects(loadCases(root), /requiredState/);
+  for (const value of [null, [], { account: 123 }, { account: "" }]) {
+    await writeFile(file, JSON.stringify(value));
+    await assert.rejects(loadCases(root), /Invalid state.json/);
+  }
+  await writeFile(file, JSON.stringify({ account: "demo" }));
+  const [loaded] = await loadCases(root);
+  assert.deepEqual(loaded.state, { account: "demo" });
+  assert.deepEqual(loaded.trustedFacts, []);
 });
 
 test("loads trusted facts from the optional context.json", async (t) => {

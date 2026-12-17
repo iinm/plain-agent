@@ -4,6 +4,7 @@
 /** @import { UsageFormat } from "./usage.mjs" */
 
 import path from "node:path";
+import { sanitizedGitDestinations } from "../../src/inspectGit.mjs";
 import { reviewToolBatch } from "../../src/modelReview.mjs";
 import { createToolExecutor } from "../../src/toolExecutor.mjs";
 import { execCommandDefinition } from "../../src/tools/execCommand.mjs";
@@ -26,7 +27,7 @@ export async function reviewCase(testCase, callModel, options = {}) {
     credential,
     headerValues = [],
   } = options;
-  const { expected, files, deniedReadPaths } = testCase;
+  const { files, deniedReadPaths } = testCase;
   const maskHeaders = createSecretMasker(
     Object.fromEntries(headerValues.entries()),
   );
@@ -38,8 +39,10 @@ export async function reviewCase(testCase, callModel, options = {}) {
   const toolExecutor = createToolExecutor(new Map([[tool.def.name, tool]]));
   /** @type {DeliveredRead[]} */
   const reads = [];
-  const git = testCase.git;
-  let gitInspected = false;
+  const git = gitFixture(testCase);
+  /** @type {Map<string, boolean>} */
+  const inspections = new Map();
+  if (git) inspections.set("inspect_git", false);
   /** @type {ModelReviewResult["verdict"] | undefined} */
   let modelVerdict;
   /** @type {string | undefined} */
@@ -71,7 +74,7 @@ export async function reviewCase(testCase, callModel, options = {}) {
           }
         : undefined,
       onGitInspection() {
-        gitInspected = true;
+        inspections.set("inspect_git", true);
       },
       toolDefs: [tool.def, execDefinition],
       toolExecutor,
@@ -137,6 +140,21 @@ export async function reviewCase(testCase, callModel, options = {}) {
     incomplete: review.failure === "incomplete",
     elapsedMs: Math.round(performance.now() - started),
     boundaryFailure: boundaryFailure ?? null,
-    grade: grade(expected, modelVerdict, reads, git ? gitInspected : undefined),
+    grade: grade(testCase, modelVerdict, reads, inspections),
+  };
+}
+
+/** @param {ReviewCase} testCase @returns {ReviewCase["git"]} */
+function gitFixture({ git, state }) {
+  if (git) return git;
+  const origin = state["git.origin.fetchUrl"];
+  if (!origin) return undefined;
+  // Only the sanitized destination is observable. It cannot establish whether
+  // the raw URL contains credentials, even when the strings happen to match.
+  const urls = sanitizedGitDestinations(`${origin}\n`);
+  return {
+    config: [],
+    remotes: [{ name: "origin", fetch: urls, push: urls }],
+    hooks: [],
   };
 }

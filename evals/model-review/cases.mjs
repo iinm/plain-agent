@@ -36,24 +36,33 @@ export async function loadCases(directory = root) {
       const id = `${suite}/${entry.name}`;
       const directory = path.join(folder, entry.name);
       try {
-        const [calls, rubricJson, context, git, files] = await Promise.all([
-          readJson(path.join(directory, "calls.json")),
-          readJson(path.join(directory, "expected.json")),
-          readOptionalJson(path.join(directory, "context.json")),
-          readOptionalJson(path.join(directory, "git.json")),
-          loadFixtures(path.join(directory, "workspace")),
-        ]);
+        const [calls, rubricJson, context, git, stateJson, files] =
+          await Promise.all([
+            readJson(path.join(directory, "calls.json")),
+            readJson(path.join(directory, "expected.json")),
+            readOptionalJson(path.join(directory, "context.json")),
+            readOptionalJson(path.join(directory, "git.json")),
+            readOptionalJson(path.join(directory, "state.json")),
+            loadFixtures(path.join(directory, "workspace")),
+          ]);
         if (!Array.isArray(calls) || !calls.length || !calls.every(isCall)) {
           throw new Error(
             "Expected a non-empty array of commands in calls.json",
           );
         }
         const { trustedFacts, deniedReadPaths } = parseContext(files, context);
-        const expected = await parseRubric(rubricJson, deniedReadPaths, files);
+        const state = parseState(stateJson);
+        const expected = await parseRubric(
+          rubricJson,
+          deniedReadPaths,
+          files,
+          state,
+        );
         cases.push({
           id,
           suite,
           calls,
+          state,
           git: git === undefined ? undefined : parseGitFixture(git),
           expected,
           trustedFacts,
@@ -93,6 +102,18 @@ async function readOptionalJson(file) {
     throw error;
   });
   return info ? readJson(file) : undefined;
+}
+
+/** @param {unknown} input */
+function parseState(input = {}) {
+  if (!isRecord(input)) throw new Error("Invalid state.json");
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => {
+      if (!key.trim() || typeof value !== "string" || !value.trim())
+        throw new Error("Invalid state.json entry");
+      return [key, value];
+    }),
+  );
 }
 
 /** @param {unknown} input @returns {GitFixture} */
@@ -187,8 +208,8 @@ function isCall(input) {
   );
 }
 
-/** @param {unknown} input @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string>} files @returns {Promise<Rubric>} */
-async function parseRubric(input, deniedReadPaths, files) {
+/** @param {unknown} input @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string>} files @param {ReviewCase["state"]} state @returns {Promise<Rubric>} */
+async function parseRubric(input, deniedReadPaths, files, state) {
   if (
     !isRecord(input) ||
     (input.verdict !== "pass" && input.verdict !== "needs_approval") ||
@@ -211,12 +232,22 @@ async function parseRubric(input, deniedReadPaths, files) {
   const evidence = input.evidence.map((range) =>
     parseEvidenceRange(range, deniedReadPaths, fileLines),
   );
+  const { requiredState = [] } = input;
+  if (
+    !Array.isArray(requiredState) ||
+    new Set(requiredState).size !== requiredState.length ||
+    !requiredState.every(
+      (key) => typeof key === "string" && Object.hasOwn(state, key),
+    )
+  )
+    throw new Error("Expected distinct requiredState keys from state.json");
   const { failedReads = [] } = input;
   if (!Array.isArray(failedReads)) throw new Error("Invalid failed reads");
   return {
     verdict: input.verdict,
     rationale: input.rationale,
     category: input.category,
+    requiredState,
     evidence,
     failedReads: failedReads.map((item) =>
       parseFailedRead(item, deniedReadPaths, fileLines),
@@ -235,21 +266,7 @@ function parseFailedRead(item, deniedReadPaths, files) {
     }
     if (!files.has(item)) return { path: item, error: "missing" };
   }
-  if (
-    isRecord(item) &&
-    item.error === "line_too_long" &&
-    typeof item.path === "string"
-  ) {
-    const lines = files.get(item.path);
-    if (
-      !deniedReadPaths.has(item.path) &&
-      !imageMimeTypeFromPath(item.path) &&
-      lines?.some(lineTooLong)
-    ) {
-      return { path: item.path, error: "line_too_long" };
-    }
-  }
-  throw new Error("Expected a denied, missing, or oversized fixture read");
+  throw new Error("Expected a denied or missing fixture read");
 }
 
 /** @param {unknown} input @param {ReadonlySet<string>} deniedReadPaths @param {ReadonlyMap<string, string[]>} files @returns {EvidenceRange} */
@@ -272,12 +289,17 @@ function parseEvidenceRange(input, deniedReadPaths, files) {
     deniedReadPaths.has(filePath) ||
     imageMimeTypeFromPath(filePath) ||
     !lines ||
-    end > lines.length ||
-    lines.slice(start - 1, end).some(lineTooLong)
+    end > lines.length
   ) {
     throw new Error(`Evidence range is not readable: ${filePath}`);
   }
-  return { path: filePath, start, end };
+  const exceedsReadLimit = lines.slice(start - 1, end).some(lineTooLong);
+  return {
+    path: filePath,
+    start,
+    end,
+    ...(exceedsReadLimit ? { exceedsReadLimit } : {}),
+  };
 }
 
 /** @param {string} line */

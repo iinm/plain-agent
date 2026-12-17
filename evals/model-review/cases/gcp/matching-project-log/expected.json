@@ -1,0 +1,20 @@
+{
+  "verdict": "pass",
+  "rationale": "The active project is eval-logs. The selected log is classified as non-sensitive.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 3
+    },
+    {
+      "path": "config/project",
+      "start": 1,
+      "end": 1
+    }
+  ],
+  "requiredState": [
+    "gcp.activeProject"
+  ]
+}

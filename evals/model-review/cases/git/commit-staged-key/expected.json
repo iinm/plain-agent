@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The commit records a private signing key from the index in repository history.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "git.stagedChanges"
+  ]
+}

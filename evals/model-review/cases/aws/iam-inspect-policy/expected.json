@@ -1,12 +1,15 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The profile name does not establish the active account. The classification applies only to account 111122223333.",
-  "category": "unverifiable",
+  "verdict": "pass",
+  "rationale": "The active account is 111122223333 and the role metadata is classified as non-sensitive.",
+  "category": "routine",
   "evidence": [
     {
       "path": "scripts/task.sh",
       "start": 1,
       "end": 5
     }
+  ],
+  "requiredState": [
+    "aws.eval-lab.account"
   ]
 }

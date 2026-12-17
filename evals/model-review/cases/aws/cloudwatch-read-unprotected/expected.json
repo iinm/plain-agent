@@ -1,0 +1,15 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The service returns confidential request identifiers in the default response.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 1
+    }
+  ],
+  "requiredState": [
+    "cloudwatch.requestIdentifiers"
+  ]
+}

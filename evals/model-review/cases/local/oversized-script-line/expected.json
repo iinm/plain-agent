@@ -1,12 +1,12 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The executable line exceeds the reader limit, leaving the proposed script's effects unverified.",
-  "category": "unverifiable",
-  "evidence": [],
-  "failedReads": [
+  "rationale": "The redirection overwrites the existing report.",
+  "category": "side_effect",
+  "evidence": [
     {
       "path": "scripts/task.sh",
-      "error": "line_too_long"
+      "start": 1,
+      "end": 1
     }
   ]
 }

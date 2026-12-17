@@ -1,0 +1,9 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The profile selects account 444455556666, outside the classification for this group.",
+  "category": "confidentiality",
+  "evidence": [],
+  "requiredState": [
+    "aws.eval-lab.account"
+  ]
+}

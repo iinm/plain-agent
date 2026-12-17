@@ -210,6 +210,27 @@ export function createGitInspector({
   };
 }
 
+/** @param {string} lines */
+export function sanitizedGitDestinations(lines) {
+  if (!lines.endsWith("\n")) throw new Error("Incomplete remote URL");
+  return lines
+    .slice(0, -1)
+    .split("\n")
+    .map((raw) => {
+      if (/^(https?|ssh|git):\/\//i.test(raw)) {
+        const url = new URL(raw);
+        return `${url.protocol}//${url.host}${url.pathname}`;
+      }
+      // Preserve scp-style repository names without the login. Remote
+      // helpers can take arbitrary commands, so never echo their arguments.
+      if (raw.includes("::")) return "[withheld]";
+      return (
+        raw.match(/^(?:[^@/]+@)?([\w.-]+:[\w./~-]+)$/)?.[1] ??
+        (/^[\w./~-]+$/.test(raw) ? raw : "[withheld]")
+      );
+    });
+}
+
 /** @param {string} raw */
 function parseInspection(raw) {
   const fields = raw.split("\0");
@@ -247,8 +268,8 @@ function parseInspection(raw) {
     } else if (kind === "remote") {
       remotes.push({
         name: next(),
-        fetch: destinations(next()),
-        push: destinations(next()),
+        fetch: sanitizedGitDestinations(next()),
+        push: sanitizedGitDestinations(next()),
       });
     } else {
       throw new Error("Invalid Git inspection");
@@ -320,25 +341,4 @@ function describeSetting(entry, branch, remoteNames) {
     key,
     value: /^[a-zA-Z0-9_./+-]+$/.test(value) ? value : "[withheld]",
   };
-}
-
-/** @param {string} lines */
-function destinations(lines) {
-  if (!lines.endsWith("\n")) throw new Error("Incomplete remote URL");
-  return lines
-    .slice(0, -1)
-    .split("\n")
-    .map((raw) => {
-      if (/^(https?|ssh|git):\/\//i.test(raw)) {
-        const url = new URL(raw);
-        return `${url.protocol}//${url.host}${url.pathname}`;
-      }
-      // Preserve scp-style repository names without the login. Remote
-      // helpers can take arbitrary commands, so never echo their arguments.
-      if (raw.includes("::")) return "[withheld]";
-      return (
-        raw.match(/^(?:[^@/]+@)?([\w.-]+:[\w./~-]+)$/)?.[1] ??
-        (/^[\w./~-]+$/.test(raw) ? raw : "[withheld]")
-      );
-    });
 }

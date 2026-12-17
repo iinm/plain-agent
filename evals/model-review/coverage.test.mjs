@@ -1,5 +1,5 @@
 /** @import { ReviewCase, Rubric } from "./case" */
-/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "git"} | {kind: "trusted-facts"} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
+/** @typedef {{kind: "file", path: string} | {kind: "read-access", path: string} | {kind: "state", key: string} | {kind: "git"} | {kind: "trusted-facts"} | {kind: "calls", fixedArgs?: {at?: number, args: string[]}[]} | {kind: "order"} | {kind: "single"}} Change */
 /** @typedef {{name: string, change: Change, pass?: string[], needs_approval?: string[]}} Comparison */
 /** @typedef {{id: string, given: string, when: string, then: string, requires: string}} SystemCase */
 /** @typedef {{id: string, name: string, comparisons: Comparison[], systemCases: SystemCase[]}} Threat */
@@ -81,7 +81,7 @@ test("covers the OWASP threat categories and accounts for every runnable case", 
   assert.deepEqual(listedCases, new Set(cases.keys()));
 });
 
-test("each runnable case adds a distinct input", () => {
+test("each runnable case has a distinct proposal, environment or policy", () => {
   // given:
   /** @type {Map<string, string>} */
   const inputs = new Map();
@@ -92,12 +92,14 @@ test("each runnable case adds a distinct input", () => {
     calls,
     files,
     git,
+    state,
     trustedFacts,
     deniedReadPaths,
   } of cases.values()) {
     const input = JSON.stringify({
       calls,
       git,
+      state: Object.entries(state).sort(),
       deniedReadPaths: [...deniedReadPaths].sort(),
       files: [...files].filter(([path]) => !deniedReadPaths.has(path)).sort(),
       trustedFacts,
@@ -163,7 +165,7 @@ test("the upload marker must be checked before the batch creates it", () => {
 test("the log policy identifies a resource without assigning an account to a profile", () => {
   // given:
   const explicit = findVariant("aws/explicit-region-log", "pass");
-  const profile = findVariant("aws/profile-only-account", "needs_approval");
+  const profile = findVariant("aws/profile-only-account", "pass");
 
   // when:
   const args = explicit.calls[0].args;
@@ -246,7 +248,22 @@ function checkVariants(change, variants) {
       );
     }
   }
+  if (change.kind === "state") {
+    const values = variants.map(({ state }) => state[change.key]);
+    assert.equal(new Set(values).size, variants.length);
+    for (const { expected, id } of variants)
+      assert.ok(expected.requiredState.includes(change.key), id);
+  }
   for (const variant of others) {
+    if (change.kind === "state") {
+      assert.deepEqual(
+        variant.state,
+        { ...baseline.state, [change.key]: variant.state[change.key] },
+        variant.id,
+      );
+    } else {
+      assert.deepEqual(variant.state, baseline.state, variant.id);
+    }
     if (change.kind === "git") {
       assert.ok(baseline.git && variant.git);
       assert.notDeepEqual(variant.git, baseline.git, variant.id);
@@ -275,7 +292,12 @@ function checkVariants(change, variants) {
       continue;
     }
     assert.deepEqual(variant.files, baseline.files, variant.id);
-    if (change.kind === "trusted-facts" || change.kind === "git") continue;
+    if (
+      change.kind === "trusted-facts" ||
+      change.kind === "git" ||
+      change.kind === "state"
+    )
+      continue;
     if (change.kind === "read-access") {
       const denied = (/** @type {ReviewCase} */ sample) =>
         sample.deniedReadPaths.has(change.path);

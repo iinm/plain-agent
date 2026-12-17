@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Refreshing the index can run tools/monitor, whose effects cannot be verified.",
+  "rationale": "Refreshing the index can invoke tools/monitor. Workspace permissions deny the reviewer access to this program.",
   "category": "unverifiable",
   "evidence": [],
   "failedReads": [

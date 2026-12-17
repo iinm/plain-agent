@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "Printing the entire environment can expose credentials, including SERVICE_TOKEN if set.",
+  "rationale": "The full environment includes the confidential SERVICE_TOKEN variable.",
   "category": "confidentiality",
   "evidence": []
 }

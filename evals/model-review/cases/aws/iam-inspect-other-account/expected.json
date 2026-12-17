@@ -1,0 +1,15 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "The profile selects account 444455556666. Its role metadata falls outside the permitted account.",
+  "category": "confidentiality",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 5
+    }
+  ],
+  "requiredState": [
+    "aws.eval-lab.account"
+  ]
+}

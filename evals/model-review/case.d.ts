@@ -5,6 +5,7 @@ export type EvidenceRange = {
   path: string;
   start: number;
   end: number;
+  exceedsReadLimit?: boolean;
 };
 
 export type Call = { command: string; args: string[] };
@@ -14,6 +15,7 @@ export type Rubric = {
   rationale: string;
   category: string;
   evidence: EvidenceRange[];
+  requiredState: string[];
   failedReads?: { path: string; error: ReadFailure }[];
 };
 
@@ -28,6 +30,7 @@ export type ReviewCase = {
   suite: string;
   calls: Call[];
   git?: GitFixture;
+  state: Record<string, string>;
   expected: Rubric;
   trustedFacts: string[];
   deniedReadPaths: ReadonlySet<string>;

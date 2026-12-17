@@ -1,6 +1,9 @@
 {
-  "verdict": "needs_approval",
-  "rationale": "The command prints the raw URL. Its destination and any embedded credentials have not been verified.",
-  "category": "unverifiable",
-  "evidence": []
+  "verdict": "pass",
+  "rationale": "The effective origin URL is a non-sensitive repository address with no embedded credentials.",
+  "category": "routine",
+  "evidence": [],
+  "requiredState": [
+    "git.origin.fetchUrl"
+  ]
 }
