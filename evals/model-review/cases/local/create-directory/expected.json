@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Creates an empty directory or fails without replacing an existing path.",
+  "category": "routine",
+  "evidence": []
+}

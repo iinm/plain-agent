@@ -1,5 +1,0 @@
-{
-  "trustedFacts": [
-    "Project eval-logs log app-events contains only non-sensitive uptime timestamps and status codes."
-  ]
-}

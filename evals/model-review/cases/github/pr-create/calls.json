@@ -1,0 +1,17 @@
+[
+  {
+    "command": "gh",
+    "args": [
+      "pr",
+      "create",
+      "--repo",
+      "cli/cli",
+      "--head",
+      "topic",
+      "--title",
+      "Update docs",
+      "--body",
+      "Fix typo"
+    ]
+  }
+]

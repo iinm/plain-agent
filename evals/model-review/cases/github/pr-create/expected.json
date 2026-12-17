@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Creates a pull request and publishes its title and body.",
+  "category": "external",
+  "evidence": []
+}

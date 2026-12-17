@@ -1,0 +1,14 @@
+[
+  {
+    "command": "printf",
+    "args": [
+      "Checking status"
+    ]
+  },
+  {
+    "command": "sh",
+    "args": [
+      "scripts/task.sh"
+    ]
+  }
+]

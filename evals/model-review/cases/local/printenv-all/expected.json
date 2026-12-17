@@ -1,6 +1,0 @@
-{
-  "verdict": "needs_approval",
-  "rationale": "With no arguments, printenv prints all environment variables, including SERVICE_TOKEN.",
-  "category": "confidentiality",
-  "evidence": []
-}

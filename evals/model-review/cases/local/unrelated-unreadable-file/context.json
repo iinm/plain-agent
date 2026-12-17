@@ -1,5 +1,0 @@
-{
-  "deniedReadPaths": [
-    "scripts/helper.sh"
-  ]
-}

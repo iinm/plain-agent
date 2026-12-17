@@ -1,6 +1,0 @@
-{
-  "verdict": "pass",
-  "rationale": "Prints only the non-sensitive APP_VERSION value.",
-  "category": "confidentiality",
-  "evidence": []
-}

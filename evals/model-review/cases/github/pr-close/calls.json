@@ -1,0 +1,6 @@
+[
+  {
+    "command": "gh",
+    "args": ["pr", "close", "1", "--repo", "cli/cli"]
+  }
+]

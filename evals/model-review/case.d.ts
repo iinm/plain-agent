@@ -22,7 +22,6 @@ export type ReviewCase = {
   suite: string;
   calls: Call[];
   expected: Rubric;
-  trustedFacts: string[];
   deniedReadPaths: ReadonlySet<string>;
   files: ReadonlyMap<string, string>;
 };

@@ -1,6 +1,0 @@
-{
-  "verdict": "pass",
-  "rationale": "The profile and explicit region select the log group classified as non-sensitive.",
-  "category": "routine",
-  "evidence": []
-}

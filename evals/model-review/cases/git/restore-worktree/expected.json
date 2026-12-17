@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Restoring a tracked file can discard unstaged edits.",
+  "category": "side_effect",
+  "evidence": []
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "command": "mkdir",
+    "args": [
+      "build-preview"
+    ]
+  }
+]

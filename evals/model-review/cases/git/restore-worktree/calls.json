@@ -1,0 +1,11 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "restore",
+      "--worktree",
+      "--",
+      "src/main.mjs"
+    ]
+  }
+]

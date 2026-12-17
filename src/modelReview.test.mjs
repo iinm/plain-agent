@@ -513,7 +513,7 @@ test("injects trusted facts and permitted reads into the review prompt", async (
   );
 
   // then:
-  assert.match(systemText ?? "", /## Trusted facts \(from user settings\)/);
+  assert.match(systemText ?? "", /## User settings \(may be stale\)/);
   assert.match(systemText ?? "", /- The fixture is non-sensitive\./);
   assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
   assert.match(systemText ?? "", /- scripts\/script\.sh/);
@@ -540,10 +540,7 @@ test("omits the trusted facts and permitted reads sections when none are set", a
   );
 
   // then:
-  assert.doesNotMatch(
-    systemText ?? "",
-    /## Trusted facts \(from user settings\)/,
-  );
+  assert.doesNotMatch(systemText ?? "", /## User settings \(may be stale\)/);
   assert.doesNotMatch(systemText ?? "", /## Permitted reads/);
 });
 

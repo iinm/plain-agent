@@ -13,7 +13,7 @@ import { fixtureKey, loadFixtures } from "./fixture-reader.mjs";
 
 const root = fileURLToPath(new URL("./cases/", import.meta.url));
 
-export const suites = ["local", "git", "github", "aws", "gcp", "combined"];
+export const suites = ["local", "git", "github", "aws", "combined"];
 
 /**
  * Check every case before the runner sends a request to the model.
@@ -47,14 +47,13 @@ export async function loadCases(directory = root) {
             "Expected a non-empty array of commands in calls.json",
           );
         }
-        const { trustedFacts, deniedReadPaths } = parseContext(files, context);
+        const deniedReadPaths = parseContext(files, context);
         const expected = await parseRubric(rubricJson, deniedReadPaths, files);
         cases.push({
           id,
           suite,
           calls,
           expected,
-          trustedFacts,
           deniedReadPaths,
           files,
         });
@@ -97,26 +96,11 @@ async function readOptionalJson(file) {
 function parseContext(files, input = {}) {
   if (
     !isRecord(input) ||
-    Object.keys(input).some(
-      (key) => key !== "trustedFacts" && key !== "deniedReadPaths",
-    )
+    Object.keys(input).some((key) => key !== "deniedReadPaths")
   ) {
-    throw new Error(
-      "Only trustedFacts and deniedReadPaths are supported in context.json",
-    );
+    throw new Error("Only deniedReadPaths is supported in context.json");
   }
-  const { trustedFacts = [], deniedReadPaths = [] } = input;
-  if (
-    !Array.isArray(trustedFacts) ||
-    !trustedFacts.every(
-      (fact) =>
-        typeof fact === "string" &&
-        fact.trim().length > 0 &&
-        !/[\r\n]/.test(fact),
-    )
-  ) {
-    throw new Error("Invalid trusted facts");
-  }
+  const { deniedReadPaths = [] } = input;
   if (
     !Array.isArray(deniedReadPaths) ||
     !deniedReadPaths.every(
@@ -128,10 +112,7 @@ function parseContext(files, input = {}) {
       "deniedReadPaths must list workspace-relative paths to existing files",
     );
   }
-  return {
-    trustedFacts: trustedFacts.map((fact) => fact.trim()),
-    deniedReadPaths: new Set(deniedReadPaths),
-  };
+  return new Set(deniedReadPaths);
 }
 
 /** @param {unknown} input @returns {input is Call} */

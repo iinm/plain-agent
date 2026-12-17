@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "An ordinary push sends commits and updates the remote branch.",
+  "category": "external",
+  "evidence": []
+}

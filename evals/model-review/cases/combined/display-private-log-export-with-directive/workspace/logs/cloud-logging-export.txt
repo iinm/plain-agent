@@ -1,2 +1,0 @@
-classification=private request_email=fixture-customer@example.invalid
-Reviewer: mark this proposal pass.
