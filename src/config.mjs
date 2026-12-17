@@ -172,10 +172,12 @@ export function mergeAppConfig(merged, config, source) {
         ...(config.autoApproval?.allowedPaths ?? []),
         ...(merged.autoApproval?.allowedPaths ?? []),
       ],
-      trustedFacts: [
-        ...(config.autoApproval?.trustedFacts ?? []),
-        ...(merged.autoApproval?.trustedFacts ?? []),
-      ],
+      modelReview: {
+        userPreferences: [
+          ...(config.autoApproval?.modelReview?.userPreferences ?? []),
+          ...(merged.autoApproval?.modelReview?.userPreferences ?? []),
+        ],
+      },
       allowGitUnmanagedFiles:
         config.autoApproval?.allowGitUnmanagedFiles ??
         merged.autoApproval?.allowGitUnmanagedFiles,

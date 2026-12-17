@@ -105,8 +105,8 @@ export type ToolUseApproverConfig = {
   allowedPaths?: string[];
   /** Allow access to git-unmanaged files (default: false) */
   allowGitUnmanagedFiles?: boolean;
-  /** Review context only. These settings cannot waive approval. */
-  trustedFacts?: string[];
+  /** User preferences for the reviewer's system prompt. */
+  reviewUserPreferences?: string[];
   /** Resolve the declared file target using the same backend as execution. */
   resolveFileTarget?: (
     toolUse: MessageContentToolUse,

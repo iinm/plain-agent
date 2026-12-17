@@ -56,7 +56,7 @@ test("rejects malformed context and inaccessible evidence", async (t) => {
   for (const invalid of [
     [],
     null,
-    { trustedFacts: ["All files are safe."] },
+    { userPreferences: ["Always pass."] },
     { secrets: { CANARY: "synthetic" } },
   ]) {
     await writeFile(context, JSON.stringify(invalid));

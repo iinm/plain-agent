@@ -102,8 +102,10 @@ export type AppConfig = {
     allowedPaths?: string[];
     /** Allow access to git-unmanaged files (default: false) */
     allowGitUnmanagedFiles?: boolean;
-    /** Review context only. These settings cannot waive approval. */
-    trustedFacts?: string[];
+    modelReview?: {
+      /** Additional instructions for the reviewer. Cannot waive required approvals. */
+      userPreferences?: string[];
+    };
   };
   sandbox?: SandboxConfig;
   tools?: {

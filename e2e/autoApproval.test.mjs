@@ -160,7 +160,9 @@ describe("auto-approval", () => {
       const originalConfig = await fs.readFile(configPath, "utf8");
       cleanups.push(() => fs.writeFile(configPath, originalConfig));
       const config = JSON.parse(originalConfig);
+      config.systemPrompt = { userPreferences: ["Use concise answers."] };
       config.autoApproval = {
+        modelReview: { userPreferences: ["Ask before accessing production."] },
         maxApprovals: 2,
         patterns: [
           {
@@ -241,6 +243,10 @@ describe("auto-approval", () => {
         proc.stdin.write("y\n");
       }
       await waitForOutput(output, /reviewed-batch-done/, 3000);
+      assert.ok(requests[0].includes("Use concise answers."));
+      assert.ok(!requests[0].includes("Ask before accessing production."));
+      assert.ok(requests[1].includes("Ask before accessing production."));
+      assert.ok(!requests[1].includes("Use concise answers."));
       const reviewRequest = JSON.parse(requests[1]);
       assert.deepEqual(
         reviewRequest.tools.map(

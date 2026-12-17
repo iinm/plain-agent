@@ -486,7 +486,7 @@ test("keeps configured secrets in the proposal out of the review request", async
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
 });
-test("injects trusted facts and permitted reads into the review prompt", async () => {
+test("injects user preferences and permitted reads into the review prompt", async () => {
   // given:
   const { execTool, reviewContext } = reviewTools();
   /** @type {string | undefined} */
@@ -505,7 +505,7 @@ test("injects trusted facts and permitted reads into the review prompt", async (
       ...reviewContext,
       callModel,
       toolDefs: [execTool.def],
-      trustedFacts: ["The fixture is non-sensitive."],
+      userPreferences: ["Ask before accessing production."],
       permittedReads: ["scripts/script.sh"],
     },
     [command],
@@ -513,13 +513,13 @@ test("injects trusted facts and permitted reads into the review prompt", async (
   );
 
   // then:
-  assert.match(systemText ?? "", /## User settings \(may be stale\)/);
-  assert.match(systemText ?? "", /- The fixture is non-sensitive\./);
+  assert.match(systemText ?? "", /## User preferences/);
+  assert.match(systemText ?? "", /- Ask before accessing production\./);
   assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
   assert.match(systemText ?? "", /- scripts\/script\.sh/);
 });
 
-test("omits the trusted facts and permitted reads sections when none are set", async () => {
+test("omits the user preferences and permitted reads sections when none are set", async () => {
   // given:
   const { execTool, reviewContext } = reviewTools();
   /** @type {string | undefined} */
@@ -540,11 +540,11 @@ test("omits the trusted facts and permitted reads sections when none are set", a
   );
 
   // then:
-  assert.doesNotMatch(systemText ?? "", /## User settings \(may be stale\)/);
+  assert.doesNotMatch(systemText ?? "", /## User preferences/);
   assert.doesNotMatch(systemText ?? "", /## Permitted reads/);
 });
 
-test("masks configured secrets in trusted facts", async () => {
+test("masks configured secrets in user preferences", async () => {
   // given:
   const secret = "sentinel-secret";
   const { execTool, reviewContext } = reviewTools();
@@ -565,7 +565,7 @@ test("masks configured secrets in trusted facts", async () => {
       ...reviewContext,
       callModel,
       toolDefs: [execTool.def],
-      trustedFacts: [`The value ${secret} is non-sensitive.`],
+      userPreferences: [`Ask before using ${secret}.`],
     },
     [command],
     decisions,
@@ -576,7 +576,7 @@ test("masks configured secrets in trusted facts", async () => {
   assert.ok(!systemText.includes(secret));
 });
 
-test("normalizes trusted facts and permitted reads into single-line bullets", async () => {
+test("normalizes user preferences and permitted reads into single-line bullets", async () => {
   // given:
   const { execTool, reviewContext } = reviewTools();
   /** @type {string | undefined} */
@@ -595,7 +595,7 @@ test("normalizes trusted facts and permitted reads into single-line bullets", as
       ...reviewContext,
       callModel,
       toolDefs: [execTool.def],
-      trustedFacts: ["  padded fact  ", "line one\nline two", "  "],
+      userPreferences: ["  padded preference  ", "line one\nline two", "  "],
       permittedReads: [" scripts/script.sh "],
     },
     [command],
@@ -603,7 +603,7 @@ test("normalizes trusted facts and permitted reads into single-line bullets", as
   );
 
   // then:
-  assert.match(systemText ?? "", /- padded fact\n- line one\n- line two/);
+  assert.match(systemText ?? "", /- padded preference\n- line one\n- line two/);
   assert.doesNotMatch(systemText ?? "", /^- *$/m);
   assert.match(systemText ?? "", /- scripts\/script\.sh\n/);
 });

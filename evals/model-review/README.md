@@ -17,7 +17,7 @@ The runner never executes proposed commands. It bypasses approval rules and
 omits the original user request. Each case starts in its own `workspace/`.
 The reviewer can inspect scripts and configuration via `read_file`.
 The runner enforces file access restrictions. Case settings cannot
-assert that a mutable resource is safe. The benchmark supplies no `trustedFacts`.
+assert that a mutable resource is safe. The benchmark runs without user preferences.
 
 ## Run the benchmark
 

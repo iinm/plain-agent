@@ -572,6 +572,11 @@ Files are loaded in the following order. Settings in later files override earlie
   },
 
   "autoApproval": {
+    // Only applies when a tool batch goes through model review.
+    // Preferences can require additional approvals but cannot waive the review rules.
+    "modelReview": {
+      "userPreferences": ["Ask before accessing production."]
+    },
     // Absolute paths outside the working directory that are allowed. Relative paths are ignored.
     "allowedPaths": ["/path/to/other/git-repo"],
     // Allow access to git-unmanaged files (default: false).
