@@ -619,10 +619,11 @@ Files are loaded in the following order. Settings in later files override earlie
       }
     ],
 
-    // Only applies when a tool batch goes through model review.
-    // The prompt asks the model to prioritize review rules over these preferences.
+    // Additional instructions for the model reviewer.
     "modelReview": {
-      "userPreferences": ["Ask for approval for all AWS CLI commands, including read-only commands."]
+      "userPreferences": [
+        "Ask for approval for all AWS CLI commands, including read-only commands."
+      ]
     }
   },
 
