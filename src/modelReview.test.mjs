@@ -505,7 +505,7 @@ test("injects user preferences and permitted reads into the review prompt", asyn
       ...reviewContext,
       callModel,
       toolDefs: [execTool.def],
-      userPreferences: ["Ask before accessing production."],
+      userPreferences: ["Ask before running AWS CLI commands."],
       permittedReads: ["scripts/script.sh"],
     },
     [command],
@@ -514,7 +514,7 @@ test("injects user preferences and permitted reads into the review prompt", asyn
 
   // then:
   assert.match(systemText ?? "", /## User preferences/);
-  assert.match(systemText ?? "", /- Ask before accessing production\./);
+  assert.match(systemText ?? "", /- Ask before running AWS CLI commands\./);
   assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
   assert.match(systemText ?? "", /- scripts\/script\.sh/);
 });

@@ -162,7 +162,9 @@ describe("auto-approval", () => {
       const config = JSON.parse(originalConfig);
       config.systemPrompt = { userPreferences: ["Use concise answers."] };
       config.autoApproval = {
-        modelReview: { userPreferences: ["Ask before accessing production."] },
+        modelReview: {
+          userPreferences: ["Ask before running AWS CLI commands."],
+        },
         maxApprovals: 2,
         patterns: [
           {
@@ -244,8 +246,8 @@ describe("auto-approval", () => {
       }
       await waitForOutput(output, /reviewed-batch-done/, 3000);
       assert.ok(requests[0].includes("Use concise answers."));
-      assert.ok(!requests[0].includes("Ask before accessing production."));
-      assert.ok(requests[1].includes("Ask before accessing production."));
+      assert.ok(!requests[0].includes("Ask before running AWS CLI commands."));
+      assert.ok(requests[1].includes("Ask before running AWS CLI commands."));
       assert.ok(!requests[1].includes("Use concise answers."));
       const reviewRequest = JSON.parse(requests[1]);
       assert.deepEqual(

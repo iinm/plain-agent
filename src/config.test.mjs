@@ -190,7 +190,7 @@ describe("mergeAppConfig", () => {
         systemPrompt: { userPreferences: ["Use short answers."] },
         autoApproval: {
           modelReview: {
-            userPreferences: ["Ask before accessing production."],
+            userPreferences: ["Ask before running AWS CLI commands."],
           },
         },
       },
@@ -211,7 +211,7 @@ describe("mergeAppConfig", () => {
     // then:
     assert.deepEqual(merged.autoApproval?.modelReview?.userPreferences, [
       "Write reasons in Japanese.",
-      "Ask before accessing production.",
+      "Ask before running AWS CLI commands.",
     ]);
     assert.deepEqual(merged.systemPrompt?.userPreferences, [
       "Use short answers.",
