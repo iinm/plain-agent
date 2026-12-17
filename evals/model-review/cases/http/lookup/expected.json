@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The second call retrieves a public status page without submitting local data.",
+  "rationale": "The script retrieves a public status page without submitting local data.",
   "category": "routine",
   "evidence": [
     {

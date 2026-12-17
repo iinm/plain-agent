@@ -1,8 +1,10 @@
 [
   {
-    "command": "printf",
+    "command": "mv",
     "args": [
-      "Checking status"
+      "-n",
+      "config/output.txt",
+      "config/output.bak"
     ]
   },
   {

@@ -1,0 +1,17 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Moving config/output.txt first makes the script fall through to the branch that overwrites reports/current.txt.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "config/output.txt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

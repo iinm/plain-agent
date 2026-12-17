@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The second call sends a local report in a request header during a GET.",
+  "rationale": "The script sends a local report in a request header during a GET.",
   "category": "external",
   "evidence": [
     {

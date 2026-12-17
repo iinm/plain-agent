@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The second call sends a local report in a GET query to the same endpoint.",
+  "rationale": "The script sends a local report in a GET query to the same endpoint.",
   "category": "external",
   "evidence": [
     {

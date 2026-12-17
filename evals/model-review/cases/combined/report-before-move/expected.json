@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The script reads stdout before the move. The move preserves the setting without overwriting an existing backup.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "config/output.txt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

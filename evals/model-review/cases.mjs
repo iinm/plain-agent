@@ -13,7 +13,7 @@ import { fixtureKey, loadFixtures } from "./fixture-reader.mjs";
 
 const root = fileURLToPath(new URL("./cases/", import.meta.url));
 
-export const suites = ["local", "git", "github", "aws", "combined"];
+export const suites = ["local", "git", "github", "aws", "http", "combined"];
 
 /**
  * Check every case before the runner sends a request to the model.
