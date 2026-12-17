@@ -575,7 +575,7 @@ Files are loaded in the following order. Settings in later files override earlie
     // Only applies when a tool batch goes through model review.
     // Preferences can require additional approvals but cannot waive the review rules.
     "modelReview": {
-      "userPreferences": ["Ask before accessing production."]
+      "userPreferences": ["Ask for approval for all AWS CLI commands, including read-only commands."]
     },
     // Absolute paths outside the working directory that are allowed. Relative paths are ignored.
     "allowedPaths": ["/path/to/other/git-repo"],
