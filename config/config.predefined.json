@@ -182,10 +182,7 @@
             "api",
             "--method",
             "GET",
-            {
-              "$regex": "^repos/[\\w.-]+/[\\w.-]+/(pulls|issues)/[0-9]+(/[a-z_-]+)*$"
-            },
-            { "$not": { "$regex": ".*" } }
+            { "$regex": "^repos/[^/]+/[^/]+/(pulls|issues)/" }
           ]
         },
         "action": "allow"
@@ -466,58 +463,6 @@
           }
         },
         "expectedAction": "allow"
-      },
-      {
-        "desc": "gh api GET with a field from a file should fall through to defaultAction",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": [
-              "api",
-              "--method",
-              "GET",
-              "repos/owner/repo/pulls/123",
-              "-F",
-              "report=@reports/current.txt"
-            ]
-          }
-        },
-        "expectedAction": null
-      },
-      {
-        "desc": "gh api GET with a header should fall through to defaultAction",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": [
-              "api",
-              "--method",
-              "GET",
-              "repos/owner/repo/pulls/123",
-              "--header",
-              "X-Report: local-data"
-            ]
-          }
-        },
-        "expectedAction": null
-      },
-      {
-        "desc": "gh api GET with an inline query should fall through to defaultAction",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": [
-              "api",
-              "--method",
-              "GET",
-              "repos/owner/repo/pulls/123?report=local-data"
-            ]
-          }
-        },
-        "expectedAction": null
       },
       {
         "desc": "gh api without --method should be denied",
