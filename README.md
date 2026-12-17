@@ -573,7 +573,8 @@ Files are loaded in the following order. Settings in later files override earlie
 
   "autoApproval": {
     // Only applies when a tool batch goes through model review.
-    // Preferences can require additional approvals but cannot waive the review rules.
+    // The prompt asks the model to prioritize review rules over these preferences.
+    // The application does not verify that the model followed this instruction.
     "modelReview": {
       "userPreferences": ["Ask for approval for all AWS CLI commands, including read-only commands."]
     },

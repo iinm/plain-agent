@@ -103,7 +103,7 @@ export type AppConfig = {
     /** Allow access to git-unmanaged files (default: false) */
     allowGitUnmanagedFiles?: boolean;
     modelReview?: {
-      /** Additional instructions for the reviewer. Cannot waive required approvals. */
+      /** Additional instructions included in the model review prompt. */
       userPreferences?: string[];
     };
   };
