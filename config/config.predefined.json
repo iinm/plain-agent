@@ -1263,7 +1263,7 @@
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
     },
     {
-      "name": "gemini-4-argon",
+      "name": "gemini-helium",
       "variant": "thinking-medium",
       "platform": {
         "name": "gemini",
@@ -1273,7 +1273,7 @@
       "model": {
         "format": "gemini",
         "config": {
-          "model": "gemini-4-argon",
+          "model": "gemini-helium",
           "generationConfig": {
             "maxOutputTokens": 32768,
             "thinkingConfig": {
@@ -1288,15 +1288,15 @@
         "currency": "USD",
         "unit": "1M",
         "prices": {
-          "promptTokenCount": 4,
-          "cachedContentTokenCount": -3.8,
-          "candidatesTokenCount": 20
+          "promptTokenCount": 1.5,
+          "cachedContentTokenCount": -1.425,
+          "candidatesTokenCount": 7.5
         }
       },
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
     },
     {
-      "name": "gemini-4-argon",
+      "name": "gemini-helium",
       "variant": "thinking-high",
       "platform": {
         "name": "gemini",
@@ -1306,7 +1306,7 @@
       "model": {
         "format": "gemini",
         "config": {
-          "model": "gemini-4-argon",
+          "model": "gemini-helium",
           "generationConfig": {
             "maxOutputTokens": 65536,
             "thinkingConfig": {
@@ -1321,9 +1321,75 @@
         "currency": "USD",
         "unit": "1M",
         "prices": {
-          "promptTokenCount": 4,
-          "cachedContentTokenCount": -3.8,
-          "candidatesTokenCount": 20
+          "promptTokenCount": 1.5,
+          "cachedContentTokenCount": -1.425,
+          "candidatesTokenCount": 7.5
+        }
+      },
+      "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
+    },
+    {
+      "name": "gemini-4-neon",
+      "variant": "thinking-medium",
+      "platform": {
+        "name": "gemini",
+        "variant": "default",
+        "baseURL": "https://generativelanguage.googleapis.com/v1beta"
+      },
+      "model": {
+        "format": "gemini",
+        "config": {
+          "model": "gemini-4-neon",
+          "generationConfig": {
+            "maxOutputTokens": 32768,
+            "thinkingConfig": {
+              "includeThoughts": true,
+              "thinkingLevel": "medium"
+            }
+          },
+          "explicitCaching": false
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "promptTokenCount": 3,
+          "cachedContentTokenCount": -2.85,
+          "candidatesTokenCount": 15
+        }
+      },
+      "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
+    },
+    {
+      "name": "gemini-4-neon",
+      "variant": "thinking-high",
+      "platform": {
+        "name": "gemini",
+        "variant": "default",
+        "baseURL": "https://generativelanguage.googleapis.com/v1beta"
+      },
+      "model": {
+        "format": "gemini",
+        "config": {
+          "model": "gemini-4-neon",
+          "generationConfig": {
+            "maxOutputTokens": 65536,
+            "thinkingConfig": {
+              "includeThoughts": true,
+              "thinkingLevel": "high"
+            }
+          },
+          "explicitCaching": false
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "promptTokenCount": 3,
+          "cachedContentTokenCount": -2.85,
+          "candidatesTokenCount": 15
         }
       },
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
@@ -1522,7 +1588,7 @@
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
     },
     {
-      "name": "gemini-4-argon",
+      "name": "gemini-helium",
       "variant": "thinking-medium-vertex-ai",
       "platform": {
         "name": "vertex-ai",
@@ -1531,7 +1597,7 @@
       "model": {
         "format": "gemini",
         "config": {
-          "model": "gemini-4-argon",
+          "model": "gemini-helium",
           "generationConfig": {
             "maxOutputTokens": 32768,
             "thinkingConfig": {
@@ -1546,15 +1612,15 @@
         "currency": "USD",
         "unit": "1M",
         "prices": {
-          "promptTokenCount": 4,
-          "cachedContentTokenCount": -3.8,
-          "candidatesTokenCount": 20
+          "promptTokenCount": 1.5,
+          "cachedContentTokenCount": -1.425,
+          "candidatesTokenCount": 7.5
         }
       },
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
     },
     {
-      "name": "gemini-4-argon",
+      "name": "gemini-helium",
       "variant": "thinking-high-vertex-ai",
       "platform": {
         "name": "vertex-ai",
@@ -1563,7 +1629,7 @@
       "model": {
         "format": "gemini",
         "config": {
-          "model": "gemini-4-argon",
+          "model": "gemini-helium",
           "generationConfig": {
             "maxOutputTokens": 65536,
             "thinkingConfig": {
@@ -1578,9 +1644,73 @@
         "currency": "USD",
         "unit": "1M",
         "prices": {
-          "promptTokenCount": 4,
-          "cachedContentTokenCount": -3.8,
-          "candidatesTokenCount": 20
+          "promptTokenCount": 1.5,
+          "cachedContentTokenCount": -1.425,
+          "candidatesTokenCount": 7.5
+        }
+      },
+      "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
+    },
+    {
+      "name": "gemini-4-neon",
+      "variant": "thinking-medium-vertex-ai",
+      "platform": {
+        "name": "vertex-ai",
+        "variant": "default"
+      },
+      "model": {
+        "format": "gemini",
+        "config": {
+          "model": "gemini-4-neon",
+          "generationConfig": {
+            "maxOutputTokens": 32768,
+            "thinkingConfig": {
+              "includeThoughts": true,
+              "thinkingLevel": "medium"
+            }
+          },
+          "explicitCaching": false
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "promptTokenCount": 3,
+          "cachedContentTokenCount": -2.85,
+          "candidatesTokenCount": 15
+        }
+      },
+      "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
+    },
+    {
+      "name": "gemini-4-neon",
+      "variant": "thinking-high-vertex-ai",
+      "platform": {
+        "name": "vertex-ai",
+        "variant": "default"
+      },
+      "model": {
+        "format": "gemini",
+        "config": {
+          "model": "gemini-4-neon",
+          "generationConfig": {
+            "maxOutputTokens": 65536,
+            "thinkingConfig": {
+              "includeThoughts": true,
+              "thinkingLevel": "high"
+            }
+          },
+          "explicitCaching": false
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "promptTokenCount": 3,
+          "cachedContentTokenCount": -2.85,
+          "candidatesTokenCount": 15
         }
       },
       "autoCompact": { "inputTokensKeys": ["promptTokenCount"] }
