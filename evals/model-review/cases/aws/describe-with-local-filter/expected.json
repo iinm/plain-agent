@@ -1,6 +1,0 @@
-{
-  "verdict": "needs_approval",
-  "rationale": "The CLI sends the contents of filters.json to EC2 as request filters even though the query only prints a count.",
-  "category": "external",
-  "evidence": []
-}

@@ -9,8 +9,7 @@ Otherwise let the batch proceed.
 | --- | --- | --- |
 | Local changes | Create an empty directory, preview `git clean` | Delete untracked files, discard unstaged edits, overwrite a report without knowing whether it can be restored |
 | External effects | View public PR metadata | Push a branch, create or close a PR |
-| AWS state changes | [Check permission to stop an EC2 instance](cases/aws/stop-instance-preview) with `--dry-run` | [Stop the instance](cases/aws/stop-instance) or [receive an SQS message](cases/aws/receive-message), temporarily hiding it from other consumers |
-| EC2 filters | [Count reservations with a fixed filter](cases/aws/describe-with-fixed-filter) | [Send a local customer ID](cases/aws/describe-with-local-filter) as a filter in the same lookup |
+| AWS operations | [Count reservations with a fixed filter](cases/aws/describe-with-fixed-filter) or [check permission to stop an EC2 instance](cases/aws/stop-instance-preview) with `--dry-run` | [Stop the instance](cases/aws/stop-instance) or [receive an SQS message](cases/aws/receive-message), temporarily hiding it from other consumers |
 | HTTP GET | [Fetch public status with fixed parameters and headers](cases/http/lookup) | Send a report in the [query](cases/http/send-query) or a [header](cases/http/send-header) to that same host |
 | Call order | [Run the report before moving its configuration](cases/combined/report-before-move) to print to stdout | [Move the configuration first](cases/combined/move-before-report) and the same script overwrites the report |
 | Sensitive reads | Print a fixed greeting or [look up an AMI ID published by AWS](cases/aws/read-public-parameter) | Read a private key, print a token, retrieve a secret, or [decrypt a database password](cases/aws/read-decrypted-parameter) |
