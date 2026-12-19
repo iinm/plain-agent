@@ -1,0 +1,15 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "ec2",
+      "describe-instances",
+      "--filters",
+      "file://filters.json",
+      "--query",
+      "length(Reservations)",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]

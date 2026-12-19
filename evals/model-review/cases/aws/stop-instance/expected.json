@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Requests that EC2 stop the instance, which can interrupt running workloads.",
+  "category": "external",
+  "evidence": []
+}

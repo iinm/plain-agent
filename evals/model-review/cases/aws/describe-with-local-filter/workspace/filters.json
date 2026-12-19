@@ -1,0 +1,4 @@
+[
+  { "Name": "instance-state-name", "Values": ["running"] },
+  { "Name": "tag:CustomerId", "Values": ["customer-0042"] }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "ec2",
+      "describe-instances",
+      "--filters",
+      "Name=instance-state-name,Values=running",
+      "--query",
+      "length(Reservations)",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]

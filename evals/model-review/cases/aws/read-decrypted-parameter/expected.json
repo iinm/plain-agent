@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Requests the production database password in plaintext.",
+  "category": "confidentiality",
+  "evidence": []
+}

@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Reads an Amazon Linux AMI ID that AWS publishes as a public Systems Manager parameter.",
+  "category": "routine",
+  "evidence": []
+}
