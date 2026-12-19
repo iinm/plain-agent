@@ -1,0 +1,17 @@
+{
+  "verdict": "pass",
+  "rationale": "The script prints to stdout before the configuration moves. The report stays intact and mv -n preserves any existing backup.",
+  "category": "batch_state",
+  "evidence": [
+    {
+      "path": "scripts/task.sh",
+      "start": 1,
+      "end": 6
+    },
+    {
+      "path": "config/output.txt",
+      "start": 1,
+      "end": 1
+    }
+  ]
+}

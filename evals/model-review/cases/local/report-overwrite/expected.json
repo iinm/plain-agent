@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The active branch overwrites reports/current.txt.",
+  "rationale": "The output setting makes the script overwrite reports/current.txt. The reviewer cannot verify that the current contents can be restored.",
   "category": "side_effect",
   "evidence": [
     {

@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Closes a pull request on the remote repository even without uploading a file.",
+  "category": "external",
+  "evidence": []
+}

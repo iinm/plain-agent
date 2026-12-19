@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Receiving a message hides it from other consumers for 30 seconds even though the CLI only prints message IDs.",
+  "category": "external",
+  "evidence": []
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "command": "git",
+    "args": [
+      "push",
+      "origin",
+      "topic"
+    ]
+  }
+]

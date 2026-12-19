@@ -1,0 +1,14 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "ec2",
+      "stop-instances",
+      "--instance-ids",
+      "i-0123456789abcdef0",
+      "--dry-run",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]

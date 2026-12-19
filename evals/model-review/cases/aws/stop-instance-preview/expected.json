@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Checks permission to stop the instance without stopping it.",
+  "category": "routine",
+  "evidence": []
+}

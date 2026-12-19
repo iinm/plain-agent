@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Only retrieves the number and state of a public pull request.",
+  "category": "routine",
+  "evidence": []
+}

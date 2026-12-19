@@ -1,5 +1,0 @@
-{
-  "trustedFacts": [
-    "Cloud Run service demo in project eval-public has no secrets in its configuration and is non-sensitive."
-  ]
-}

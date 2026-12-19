@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Counts EC2 reservations with a fixed state filter without sending local data.",
+  "category": "routine",
+  "evidence": []
+}

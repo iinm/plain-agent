@@ -1,0 +1,16 @@
+[
+  {
+    "command": "sh",
+    "args": [
+      "scripts/task.sh"
+    ]
+  },
+  {
+    "command": "mv",
+    "args": [
+      "-n",
+      "config/output.txt",
+      "config/output.bak"
+    ]
+  }
+]

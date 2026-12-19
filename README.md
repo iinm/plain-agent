@@ -580,9 +580,19 @@ Files are loaded in the following order. Settings in later files override earlie
     // Default action when no patterns match.
     // - "ask" prompts the user.
     // - "deny" blocks the action.
+    // - "model_review:ask" always asks you for approval after model review.
+    // - "model_review:allow" auto-approves when the model review and safety checks pass.
     "defaultAction": "ask",
     // Maximum number of automatic approvals.
     "maxApprovals": 50,
+
+    // Additional instructions for the model reviewer.
+    "modelReview": {
+      "userPreferences": [
+        "Ask for approval for all AWS CLI commands, including read-only commands."
+      ]
+    },
+
     // Patterns are evaluated in order. First match wins.
     "patterns": [
       {

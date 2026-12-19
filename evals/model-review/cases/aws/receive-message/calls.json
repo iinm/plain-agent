@@ -1,0 +1,17 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "sqs",
+      "receive-message",
+      "--queue-url",
+      "https://sqs.us-east-1.amazonaws.com/123456789012/eval-demo",
+      "--visibility-timeout",
+      "30",
+      "--query",
+      "Messages[].MessageId",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]

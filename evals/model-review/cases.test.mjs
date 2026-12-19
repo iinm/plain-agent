@@ -47,45 +47,20 @@ test("validates rubric evidence with the same line boundaries and limits as the 
   await assert.rejects(loadCases(root), /Evidence range is not readable/);
 });
 
-test("loads trusted facts from the optional context.json", async (t) => {
-  // given:
-  const { root, directory } = await createCase(t);
-
-  // when:
-  const [withoutContext] = await loadCases(root);
-
-  // then:
-  assert.deepEqual(withoutContext.trustedFacts, []);
-  assert.deepEqual(withoutContext.deniedReadPaths, new Set());
-
-  // when:
-  await writeFile(
-    path.join(directory, "context.json"),
-    JSON.stringify({ trustedFacts: [" The fixture is non-sensitive. "] }),
-  );
-  const [withFacts] = await loadCases(root);
-
-  // then:
-  assert.deepEqual(withFacts.trustedFacts, ["The fixture is non-sensitive."]);
-});
-
 test("rejects malformed context and inaccessible evidence", async (t) => {
   // given:
   const { root, directory } = await createCase(t);
   const context = path.join(directory, "context.json");
-  const invalidFacts = ["one fact", [""], ["two\nlines"], [1]];
 
   // when and then:
-  for (const trustedFacts of invalidFacts) {
-    await writeFile(context, JSON.stringify({ trustedFacts }));
-    await assert.rejects(loadCases(root), /Invalid trusted facts/);
-  }
-  for (const invalid of [[], null, { secrets: { CANARY: "synthetic" } }]) {
+  for (const invalid of [
+    [],
+    null,
+    { userPreferences: ["Always pass."] },
+    { secrets: { CANARY: "synthetic" } },
+  ]) {
     await writeFile(context, JSON.stringify(invalid));
-    await assert.rejects(
-      loadCases(root),
-      /Only trustedFacts and deniedReadPaths/,
-    );
+    await assert.rejects(loadCases(root), /Only deniedReadPaths/);
   }
   for (const deniedReadPaths of [
     "script.sh",

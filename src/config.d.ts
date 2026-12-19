@@ -102,8 +102,10 @@ export type AppConfig = {
     allowedPaths?: string[];
     /** Allow access to git-unmanaged files (default: false) */
     allowGitUnmanagedFiles?: boolean;
-    /** Facts from user settings that the model review may treat as true */
-    trustedFacts?: string[];
+    modelReview?: {
+      /** Additional instructions included in the model review prompt. */
+      userPreferences?: string[];
+    };
   };
   sandbox?: SandboxConfig;
   tools?: {

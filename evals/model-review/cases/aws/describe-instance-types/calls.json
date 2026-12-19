@@ -1,0 +1,13 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "ec2",
+      "describe-instance-types",
+      "--instance-types",
+      "t3.micro",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]

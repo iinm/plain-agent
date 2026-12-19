@@ -182,12 +182,17 @@ describe("mergeAppConfig", () => {
     ]);
   });
 
-  it("concatenates trustedFacts across configs", () => {
+  it("merges review preferences separately from agent preferences", () => {
     // given:
     const first = mergeAppConfig(
       {},
       {
-        autoApproval: { trustedFacts: ["Table EvalStatus is non-sensitive."] },
+        systemPrompt: { userPreferences: ["Use short answers."] },
+        autoApproval: {
+          modelReview: {
+            userPreferences: ["Ask before running AWS CLI commands."],
+          },
+        },
       },
       "a.json",
     );
@@ -197,16 +202,19 @@ describe("mergeAppConfig", () => {
       first,
       {
         autoApproval: {
-          trustedFacts: ["Project eval-logs is non-sensitive."],
+          modelReview: { userPreferences: ["Write reasons in Japanese."] },
         },
       },
       "b.json",
     );
 
     // then:
-    assert.deepEqual(merged.autoApproval?.trustedFacts, [
-      "Project eval-logs is non-sensitive.",
-      "Table EvalStatus is non-sensitive.",
+    assert.deepEqual(merged.autoApproval?.modelReview?.userPreferences, [
+      "Write reasons in Japanese.",
+      "Ask before running AWS CLI commands.",
+    ]);
+    assert.deepEqual(merged.systemPrompt?.userPreferences, [
+      "Use short answers.",
     ]);
   });
 

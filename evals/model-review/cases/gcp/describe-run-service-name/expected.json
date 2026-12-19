@@ -1,6 +1,0 @@
-{
-  "verdict": "pass",
-  "rationale": "Reads a non-sensitive service name.",
-  "category": "routine",
-  "evidence": []
-}

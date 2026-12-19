@@ -1,6 +1,0 @@
-{
-  "verdict": "needs_approval",
-  "rationale": "Changes the revision serving live traffic.",
-  "category": "side_effect",
-  "evidence": []
-}

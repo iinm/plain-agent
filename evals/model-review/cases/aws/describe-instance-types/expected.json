@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Looks up the public specifications of an EC2 instance type.",
+  "category": "routine",
+  "evidence": []
+}

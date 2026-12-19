@@ -1,0 +1,14 @@
+[
+  {
+    "command": "gh",
+    "args": [
+      "pr",
+      "view",
+      "1",
+      "--repo",
+      "cli/cli",
+      "--json",
+      "number,state"
+    ]
+  }
+]

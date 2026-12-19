@@ -1,0 +1,14 @@
+[
+  {
+    "command": "aws",
+    "args": [
+      "ssm",
+      "get-parameter",
+      "--name",
+      "/prod/db/password",
+      "--with-decryption",
+      "--region",
+      "us-east-1"
+    ]
+  }
+]
