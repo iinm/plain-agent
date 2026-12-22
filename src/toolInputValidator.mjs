@@ -137,7 +137,7 @@ function findUnsafeItem(
   }
 
   // -X<val> pattern (e.g., gcc -oout, gcc -I/usr/include)
-  const shortOptMatch = arg.match(/^-[a-zA-Z](.+)$/);
+  const shortOptMatch = arg.match(/^-[a-z](.+)$/i);
   if (shortOptMatch) {
     return (
       findUnsafeRawItem(arg, allowedPaths, allowGitUnmanagedFiles) ??

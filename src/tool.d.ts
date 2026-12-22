@@ -147,8 +147,7 @@ export type ToolUseDecision = {
 };
 
 export type ToolUseCheckResult =
-  | ToolUseDecision
-  | { action: "path_resolution_error"; reason: string };
+  ToolUseDecision | { action: "path_resolution_error"; reason: string };
 
 export type ManualToolApproval = {
   callNumber: number;

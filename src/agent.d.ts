@@ -21,8 +21,7 @@ export type AgentInput = (MessageContentText | MessageContentImage)[];
  *   model receives it as an instruction. Set stop to return to the prompt.
  */
 export type ToolApprovalDecision =
-  | { action: "allow" }
-  | { action: "deny"; content: AgentInput; stop?: boolean };
+  { action: "allow" } | { action: "deny"; content: AgentInput; stop?: boolean };
 
 export type Agent = {
   start: () => AsyncIterable<AgentEvent>;

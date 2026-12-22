@@ -89,8 +89,7 @@ export type BedrockToolResultBlock = {
 };
 
 export type BedrockToolResultContent =
-  | { text: string }
-  | { image: BedrockImageBlock["image"] };
+  { text: string } | { image: BedrockImageBlock["image"] };
 
 // Message history type - used when sending back to API
 // Claude Haiku 4.5 and Nova use this format

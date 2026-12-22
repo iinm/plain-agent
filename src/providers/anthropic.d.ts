@@ -40,9 +40,7 @@ export type AnthropicChatCompletion = {
 
 /* Message */
 export type AnthropicMessage =
-  | AnthropicSystemMessage
-  | AnthropicUserMessage
-  | AnthropicAssistantMessage;
+  AnthropicSystemMessage | AnthropicUserMessage | AnthropicAssistantMessage;
 
 export type AnthropicSystemMessage = {
   role: "system";
