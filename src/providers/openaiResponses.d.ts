@@ -23,9 +23,7 @@ export type OpenAIRequest = OpenAIModelConfig & {
 
 /* Input */
 export type OpenAIInputItem =
-  | OpenAIInputMessage
-  | OpenAIFunctionToolCallOutput
-  | OpenAIOutputItem;
+  OpenAIInputMessage | OpenAIFunctionToolCallOutput | OpenAIOutputItem;
 
 export type OpenAIInputMessage = {
   role: "user" | "system";
@@ -69,9 +67,7 @@ export type OpenAIResponse = {
 
 /* Output */
 export type OpenAIOutputItem =
-  | OpenAIReasoning
-  | OpenAIOutputMessage
-  | OpenAIFunctionToolCall;
+  OpenAIReasoning | OpenAIOutputMessage | OpenAIFunctionToolCall;
 
 export type OpenAIOutputMessage = {
   id: string;
