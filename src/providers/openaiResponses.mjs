@@ -727,7 +727,7 @@ async function* readOpenAICodexStreamData(reader) {
 function responseFailureCode(error) {
   if (!error || typeof error !== "object") return "";
   const { code } = /** @type {Record<string, unknown>} */ (error);
-  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+  return typeof code === "string" && /^[a-z0-9_.-]{1,64}$/i.test(code)
     ? `: ${code}`
     : "";
 }

@@ -103,12 +103,12 @@ function highlightCommandArgs(args) {
     escapeTerminalControls(args)
       // --foo
       .replace(
-        /(^|\s|")(--[a-zA-Z0-9-]+)(\s|"|$)/gm,
+        /(^|\s|")(--[a-z0-9-]+)(\s|"|$)/gim,
         (_, p1, p2, p3) => p1 + styleText("cyan", p2) + p3,
       )
       // -f
       .replace(
-        /(^|\s|")(-[a-zA-Z]+)(\s|"|$)/gm,
+        /(^|\s|")(-[a-z]+)(\s|"|$)/gim,
         (_, p1, p2, p3) => p1 + styleText("cyan", p2) + p3,
       )
   );
