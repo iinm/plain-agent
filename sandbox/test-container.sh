@@ -40,6 +40,20 @@ echo "case: run basic command with minimal Dockerfile"
 plain-sandbox --dockerfile "$minimal_dockerfile" --rebuild echo hello | grep -qE "^hello$"
 
 
+echo "case: changing either resource limit prevents container reuse"
+# given:
+limited=$(plain-sandbox --dockerfile "$minimal_dockerfile" --cpus 0.5 --memory 128m hostname)
+# when:
+same=$(plain-sandbox --dockerfile "$minimal_dockerfile" --memory 128m --cpus 0.5 hostname)
+cpu_only=$(plain-sandbox --dockerfile "$minimal_dockerfile" --cpus 0.5 hostname)
+memory_only=$(plain-sandbox --dockerfile "$minimal_dockerfile" --memory 128m hostname)
+# then:
+test "$same" = "$limited"
+test "$cpu_only" != "$limited"
+test "$memory_only" != "$limited"
+test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' "$limited")" = "500000000 134217728"
+
+
 echo "case: receive stdin"
 # when/then:
 echo hello | plain-sandbox --dockerfile "$minimal_dockerfile" --rebuild cat | grep -qE "^hello$"

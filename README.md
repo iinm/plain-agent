@@ -189,6 +189,8 @@ Built-in file tools also resolve paths and access files through the wrapper.
 
 The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
 
+To limit a `plain-sandbox` container to 1.5 CPUs and 2 GiB of RAM, add `"--cpus", "1.5", "--memory", "2g"` to `sandbox.args`. You can set either limit independently. The limits cover all processes in the running container and do not affect image builds. Docker needs cgroup support to enforce them. Rootless Docker ignores these limits when `docker info` reports `Cgroup Driver: none`.
+
 ### Memory File
 
 The agent maintains a memory file (`.plain-agent/memory/`) for each session to:
