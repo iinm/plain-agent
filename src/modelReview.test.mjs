@@ -486,6 +486,45 @@ test("keeps configured secrets in the proposal out of the review request", async
   assert.match(review.reason, /contains configured secret values/);
   assert.ok(!review.reason.includes(secret));
 });
+
+test("includes rule reasons and paths without disclosing approval actions", async () => {
+  // given:
+  const { execTool, reviewContext } = reviewTools();
+  const reason = "Check the resolved script.";
+  const path = { input: "script.sh", resolved: "/shared/script.sh" };
+  /** @type {ToolUseDecision[]} */
+  const rules = [
+    { action: "model_review:allow" },
+    { action: "ask", reason },
+    { action: "model_review:ask", path },
+    { action: "model_review:allow", reason, path },
+  ];
+  let proposal = "";
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    const content = messages[1].content[0];
+    assert.equal(content.type, "text");
+    proposal = content.text;
+    return verdict("Looks fine.");
+  };
+
+  // when:
+  await reviewToolBatch(
+    { ...reviewContext, callModel, toolDefs: [execTool.def] },
+    rules.map((_, index) => ({ ...command, toolUseId: `run-${index}` })),
+    rules,
+  );
+
+  // then:
+  const { toolName, input } = command;
+  assert.deepEqual(JSON.parse(proposal).calls, [
+    { callNumber: 1, toolName, input },
+    { callNumber: 2, toolName, input, ruleDecision: { reason } },
+    { callNumber: 3, toolName, input, ruleDecision: { path } },
+    { callNumber: 4, toolName, input, ruleDecision: { reason, path } },
+  ]);
+});
+
 test("injects user preferences and permitted reads into the review prompt", async () => {
   // given:
   const { execTool, reviewContext } = reviewTools();
@@ -514,7 +553,7 @@ test("injects user preferences and permitted reads into the review prompt", asyn
 
   // then:
   assert.match(systemText ?? "", /## User preferences/);
-  assert.match(systemText ?? "", /- Ask before running AWS CLI commands\./);
+  assert.match(systemText ?? "", /^Ask before running AWS CLI commands\.$/m);
   assert.match(systemText ?? "", /## Permitted reads \(permission only\)/);
   assert.match(systemText ?? "", /- scripts\/script\.sh/);
 });
@@ -576,7 +615,7 @@ test("masks configured secrets in user preferences", async () => {
   assert.ok(!systemText.includes(secret));
 });
 
-test("normalizes user preferences and permitted reads into single-line bullets", async () => {
+test("preserves user-written bullets and adds bullets only to permitted reads", async () => {
   // given:
   const { execTool, reviewContext } = reviewTools();
   /** @type {string | undefined} */
@@ -595,7 +634,11 @@ test("normalizes user preferences and permitted reads into single-line bullets",
       ...reviewContext,
       callModel,
       toolDefs: [execTool.def],
-      userPreferences: ["  padded preference  ", "line one\nline two", "  "],
+      userPreferences: [
+        "  padded preference  ",
+        "  ",
+        "- line one\n- line two",
+      ],
       permittedReads: [" scripts/script.sh "],
     },
     [command],
@@ -603,7 +646,10 @@ test("normalizes user preferences and permitted reads into single-line bullets",
   );
 
   // then:
-  assert.match(systemText ?? "", /- padded preference\n- line one\n- line two/);
+  assert.match(
+    systemText ?? "",
+    /^padded preference\n- line one\n- line two$/m,
+  );
   assert.doesNotMatch(systemText ?? "", /^- *$/m);
   assert.match(systemText ?? "", /- scripts\/script\.sh\n/);
 });

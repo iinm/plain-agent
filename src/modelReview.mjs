@@ -126,12 +126,15 @@ async function runReview(context, toolUses, decisions) {
 async function inspectToolBatch(context, toolUses, decisions, signal) {
   const { callModel, toolDefs, toolExecutor } = context;
   const readTool = toolDefs.find(({ name }) => name === readFileToolName);
-  const calls = toolUses.map((call, index) => ({
-    callNumber: index + 1,
-    toolName: call.toolName,
-    input: call.input,
-    ruleDecision: decisions[index],
-  }));
+  const calls = toolUses.map((call, index) => {
+    const { reason, path } = decisions[index];
+    return {
+      callNumber: index + 1,
+      toolName: call.toolName,
+      input: call.input,
+      ruleDecision: reason || path ? { reason, path } : undefined,
+    };
+  });
   const toolNames = new Set(toolUses.map(({ toolName }) => toolName));
   const toolDescriptions = Object.fromEntries(
     toolDefs
@@ -354,7 +357,7 @@ function buildReviewPrompt(userPreferences, permittedReads) {
         "",
         "Follow these preferences unless they conflict with the review rules above.",
         "",
-        ...preferences.map((preference) => `- ${preference}`),
+        ...preferences,
       ].join("\n"),
     );
   }
@@ -377,7 +380,7 @@ function buildReviewPrompt(userPreferences, permittedReads) {
 }
 
 /**
- * Keep one entry per line so a multi-line value cannot add prompt structure.
+ * Trim each line and discard blank lines before formatting the section.
  * @param {string[] | undefined} values
  * @returns {string[]}
  */
