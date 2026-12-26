@@ -59,7 +59,7 @@ describe("formatCommandArgs", () => {
   });
 
   it("switches to block form when any arg contains a newline", () => {
-    const script = 'set -e\nfor f in *.mjs; do\n  echo "$f"\ndone';
+    const script = 'set -e\r\nfor f in *.mjs; do\n  echo "$f"\ndone';
     assert.equal(
       formatCommandArgs(["-c", script]),
       [
@@ -153,7 +153,7 @@ describe("formatToolUse", () => {
     // given:
     const input = {
       filePath: `notes${ESC}[2J\nnext.txt`,
-      content: `first\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
+      content: `first\r\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
     };
 
     // when:
@@ -685,7 +685,7 @@ describe("formatToolUse (patch_file)", () => {
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
       "| first new",
       `\tsecond new${ESC}[K`,
-    ].join("\n");
+    ].join("\r\n");
 
     // when: filePath does not exist on disk
     const output = await formatPatch({

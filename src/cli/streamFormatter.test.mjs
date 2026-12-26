@@ -63,6 +63,17 @@ function throwingFormatter(_lines) {
 
 describe("createStreamFormatter", () => {
   describe("non-table text passthrough", () => {
+    it("handles CRLF across chunks while escaping standalone controls", () => {
+      // given:
+      const chunks = ["first\r", "\nsecond\r\nthird\x1b[K\r"];
+
+      // when:
+      const { output } = feedAllAndFlush(chunks);
+
+      // then:
+      assert.strictEqual(output, "first\nsecond\nthird\\u001b[K\\u000d");
+    });
+
     it("passes multiple lines of plain text through", () => {
       // given:
       const chunks = ["line1\nline2\nline3\n"];

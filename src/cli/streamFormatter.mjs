@@ -1,4 +1,8 @@
-import { applyInlineMarkdown, formatMarkdownTable } from "./formatter.mjs";
+import {
+  applyInlineMarkdown,
+  escapeTerminalText,
+  formatMarkdownTable,
+} from "./formatter.mjs";
 
 /**
  * @typedef {{ output: string[], warnings: string[] }} StreamFormatterResult
@@ -83,10 +87,12 @@ export function createStreamFormatter(
 
   /**
    * Process a complete line.
-   * @param {string} rawLine - Line (may or may not include trailing newline)
+   * @param {string} text - Line (may or may not include trailing newline)
    * @returns {StreamFormatterResult}
    */
-  function processLine(rawLine) {
+  function processLine(text) {
+    // Escape complete lines so CRLF can span two chunks.
+    const rawLine = escapeTerminalText(text);
     /** @type {string[]} */
     const output = [];
     /** @type {string[]} */

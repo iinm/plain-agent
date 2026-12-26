@@ -47,7 +47,7 @@ export function escapeTerminalControls(value, { preserveTabs = false } = {}) {
  */
 export function escapeTerminalText(text, options) {
   return text
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => escapeTerminalControls(line, options))
     .join("\n");
 }
@@ -84,7 +84,7 @@ export function formatCommandArgs(args) {
       (arg.includes("\n") || arg.length > ARG_BLOCK_LENGTH_THRESHOLD)
     ) {
       lines.push("  - |");
-      for (const line of arg.split("\n")) {
+      for (const line of arg.split(/\r?\n/)) {
         lines.push(`      ${highlightCommandArgs(line)}`);
       }
     } else {
@@ -991,7 +991,7 @@ function formatPatchInput(patch) {
   // Patch headers look like "REPLACE <nonce> ..." or "INSERT_AFTER <nonce> ...".
   const headerRegex = /^(REPLACE|INSERT_AFTER)\s+\S+(\s.*)?$/;
   return patch
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => {
       if (headerRegex.test(line)) {
         return styleText("cyan", escapeTerminalControls(line));
