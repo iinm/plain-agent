@@ -1373,9 +1373,19 @@ resolve_container_default_ids() {
 read_preset_ca_cert() {
   local path="$PLAIN_SANDBOX_PRESET_CA_CERT"
   test -n "$path" || return 0
+  if ! test -f "$path" || ! test -r "$path"; then
+    echo "Error: Cannot read PLAIN_SANDBOX_PRESET_CA_CERT: $path" >&2
+    return 1
+  fi
+
+  # openssl x509 would silently use only the first certificate in a bundle.
+  if test "$(LC_ALL=C grep -c '^-----BEGIN CERTIFICATE-----' < "$path")" -gt 1; then
+    echo "Error: PLAIN_SANDBOX_PRESET_CA_CERT contains multiple certificates. Specify a single PEM CA certificate: $path" >&2
+    return 1
+  fi
 
   # Only embed the parsed public certificate, never arbitrary file contents.
-  if ! test -f "$path" || ! openssl x509 -inform PEM -outform PEM < "$path"; then
+  if ! openssl x509 -inform PEM -outform PEM < "$path"; then
     echo "Error: Cannot read PLAIN_SANDBOX_PRESET_CA_CERT as a PEM certificate: $path" >&2
     return 1
   fi

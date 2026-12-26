@@ -62,6 +62,21 @@ test "$(grep 'docker build' <<< "$before")" != "$(grep 'docker build' <<< "$afte
 test "$(grep 'docker stop' <<< "$before")" != "$(grep 'docker stop' <<< "$after")"
 
 
+echo "case: the preset rejects a PEM bundle before building"
+# given:
+bundle="$temp_dir/ca bundle.pem"
+printf '%s\n' "$cert" > "$bundle"
+cat "$ca" >> "$bundle"
+# when:
+status=0
+out=$(PLAIN_SANDBOX_PRESET_CA_CERT="$bundle" plain-sandbox --dry-run true 2>&1) || status=$?
+# then:
+test "$status" -ne 0
+grep -Fq 'PLAIN_SANDBOX_PRESET_CA_CERT' <<< "$out"
+grep -Fq 'multiple certificates' <<< "$out"
+[[ "$out" != *"docker build"* ]]
+
+
 echo "case: a bad CA path or invalid certificate fails only for the preset"
 # given:
 echo 'invalid' > "$ca"
