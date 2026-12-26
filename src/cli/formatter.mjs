@@ -47,7 +47,7 @@ export function escapeTerminalControls(value, { preserveTabs = false } = {}) {
  */
 export function escapeTerminalText(text, options) {
   return text
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => escapeTerminalControls(line, options))
     .join("\n");
 }
@@ -84,7 +84,7 @@ export function formatCommandArgs(args) {
       (arg.includes("\n") || arg.length > ARG_BLOCK_LENGTH_THRESHOLD)
     ) {
       lines.push("  - |");
-      for (const line of arg.split("\n")) {
+      for (const line of arg.split(/\r?\n/)) {
         lines.push(`      ${highlightCommandArgs(line)}`);
       }
     } else {
@@ -299,11 +299,14 @@ export function formatToolResult(toolResult) {
   const contentStringParts = [];
   for (const part of content) {
     switch (part.type) {
-      case "text":
+      case "text": {
+        // Show progress updates on separate lines so a bare CR cannot overwrite output.
+        const text = part.text.replace(/\r\n?/g, "\n");
         contentStringParts.push(
-          escapeTerminalText(part.text, { preserveTabs: true }),
+          escapeTerminalText(text, { preserveTabs: true }),
         );
         break;
+      }
       case "image":
         contentStringParts.push(
           `data:${escapeTerminalControls(part.mimeType)};base64,${escapeTerminalControls(part.data.slice(0, 20))}...`,
@@ -988,7 +991,7 @@ function formatPatchInput(patch) {
   // Patch headers look like "REPLACE <nonce> ..." or "INSERT_AFTER <nonce> ...".
   const headerRegex = /^(REPLACE|INSERT_AFTER)\s+\S+(\s.*)?$/;
   return patch
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => {
       if (headerRegex.test(line)) {
         return styleText("cyan", escapeTerminalControls(line));

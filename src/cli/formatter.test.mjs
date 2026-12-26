@@ -59,7 +59,7 @@ describe("formatCommandArgs", () => {
   });
 
   it("switches to block form when any arg contains a newline", () => {
-    const script = 'set -e\nfor f in *.mjs; do\n  echo "$f"\ndone';
+    const script = 'set -e\r\nfor f in *.mjs; do\n  echo "$f"\ndone';
     assert.equal(
       formatCommandArgs(["-c", script]),
       [
@@ -153,7 +153,7 @@ describe("formatToolUse", () => {
     // given:
     const input = {
       filePath: `notes${ESC}[2J\nnext.txt`,
-      content: `first\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
+      content: `first\r\n\n\tsecond\r${ESC}[K\u202e\n| literal pipe`,
     };
 
     // when:
@@ -685,7 +685,7 @@ describe("formatToolUse (patch_file)", () => {
       `REPLACE abc 3:${lineHash("anything")}-4:${lineHash("anything2")}`,
       "| first new",
       `\tsecond new${ESC}[K`,
-    ].join("\n");
+    ].join("\r\n");
 
     // when: filePath does not exist on disk
     const output = await formatPatch({
@@ -892,9 +892,26 @@ describe("printMessage", () => {
   });
 });
 
-describe("formatToolResult (command output)", () => {
+describe("formatToolResult (text output)", () => {
+  it("normalizes CRLF and bare CR in non-command results", () => {
+    // given:
+    const text = "first\r\nsecond\rthird\n";
+
+    // when:
+    const output = formatToolResult({
+      type: "tool_result",
+      toolUseId: "w1",
+      toolName: "web_fetch",
+      content: [{ type: "text", text }],
+      isError: false,
+    });
+
+    // then:
+    assert.equal(output, "first\nsecond\nthird\n");
+  });
+
   for (const toolName of ["exec_command", "tmux_command"]) {
-    it(`preserves tabs in ${toolName} stdout and stderr while escaping other controls`, () => {
+    it(`normalizes line breaks and preserves tabs in ${toolName} output while escaping other controls`, () => {
       // given:
       const toolResult = /** @type {MessageContentToolResult} */ ({
         type: "tool_result",
@@ -903,7 +920,7 @@ describe("formatToolResult (command output)", () => {
         content: [
           {
             type: "text",
-            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\nwarn\t${ESC}[K\n</stderr>`,
+            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\n10%\r100%\twarn${ESC}[K\n</stderr>`,
           },
         ],
         isError: false,
@@ -915,7 +932,7 @@ describe("formatToolResult (command output)", () => {
       // then:
       assert.equal(
         stripAnsi(output),
-        "<stdout>\nname\tvalue\\u000d\n</stdout>\n\n<stderr>\nwarn\t\\u001b[K\n</stderr>",
+        "<stdout>\nname\tvalue\n</stdout>\n\n<stderr>\n10%\n100%\twarn\\u001b[K\n</stderr>",
       );
     });
   }

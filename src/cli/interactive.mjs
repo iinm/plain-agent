@@ -401,7 +401,7 @@ export function startInteractiveSession({
           );
         }
       } else if (partialContent.type === "text") {
-        outputStreamBuffer.feed(escapeTerminalText(partialContent.content));
+        outputStreamBuffer.feed(partialContent.content);
       } else {
         process.stdout.write(escapeTerminalText(partialContent.content));
       }
