@@ -894,7 +894,7 @@ describe("printMessage", () => {
 
 describe("formatToolResult (command output)", () => {
   for (const toolName of ["exec_command", "tmux_command"]) {
-    it(`preserves tabs in ${toolName} stdout and stderr while escaping other controls`, () => {
+    it(`normalizes line breaks and preserves tabs in ${toolName} output while escaping other controls`, () => {
       // given:
       const toolResult = /** @type {MessageContentToolResult} */ ({
         type: "tool_result",
@@ -903,7 +903,7 @@ describe("formatToolResult (command output)", () => {
         content: [
           {
             type: "text",
-            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\nwarn\t${ESC}[K\n</stderr>`,
+            text: `<stdout>\nname\tvalue\r\n</stdout>\n\n<stderr>\n10%\r100%\twarn${ESC}[K\n</stderr>`,
           },
         ],
         isError: false,
@@ -915,7 +915,7 @@ describe("formatToolResult (command output)", () => {
       // then:
       assert.equal(
         stripAnsi(output),
-        "<stdout>\nname\tvalue\\u000d\n</stdout>\n\n<stderr>\nwarn\t\\u001b[K\n</stderr>",
+        "<stdout>\nname\tvalue\n</stdout>\n\n<stderr>\n10%\n100%\twarn\\u001b[K\n</stderr>",
       );
     });
   }

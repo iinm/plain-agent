@@ -295,15 +295,21 @@ export function formatToolResult(toolResult) {
     }
   }
 
+  const isCommand =
+    toolResult.toolName === "exec_command" ||
+    toolResult.toolName === "tmux_command";
   /** @type {string[]} */
   const contentStringParts = [];
   for (const part of content) {
     switch (part.type) {
-      case "text":
+      case "text": {
+        // Show progress updates on separate lines so a bare CR cannot overwrite output.
+        const text = isCommand ? part.text.replace(/\r\n?/g, "\n") : part.text;
         contentStringParts.push(
-          escapeTerminalText(part.text, { preserveTabs: true }),
+          escapeTerminalText(text, { preserveTabs: true }),
         );
         break;
+      }
       case "image":
         contentStringParts.push(
           `data:${escapeTerminalControls(part.mimeType)};base64,${escapeTerminalControls(part.data.slice(0, 20))}...`,
