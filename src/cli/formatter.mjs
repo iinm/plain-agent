@@ -295,16 +295,13 @@ export function formatToolResult(toolResult) {
     }
   }
 
-  const isCommand =
-    toolResult.toolName === "exec_command" ||
-    toolResult.toolName === "tmux_command";
   /** @type {string[]} */
   const contentStringParts = [];
   for (const part of content) {
     switch (part.type) {
       case "text": {
         // Show progress updates on separate lines so a bare CR cannot overwrite output.
-        const text = isCommand ? part.text.replace(/\r\n?/g, "\n") : part.text;
+        const text = part.text.replace(/\r\n?/g, "\n");
         contentStringParts.push(
           escapeTerminalText(text, { preserveTabs: true }),
         );

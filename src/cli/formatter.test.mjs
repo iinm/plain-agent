@@ -892,7 +892,24 @@ describe("printMessage", () => {
   });
 });
 
-describe("formatToolResult (command output)", () => {
+describe("formatToolResult (text output)", () => {
+  it("normalizes CRLF and bare CR in non-command results", () => {
+    // given:
+    const text = "first\r\nsecond\rthird\n";
+
+    // when:
+    const output = formatToolResult({
+      type: "tool_result",
+      toolUseId: "w1",
+      toolName: "web_fetch",
+      content: [{ type: "text", text }],
+      isError: false,
+    });
+
+    // then:
+    assert.equal(output, "first\nsecond\nthird\n");
+  });
+
   for (const toolName of ["exec_command", "tmux_command"]) {
     it(`normalizes line breaks and preserves tabs in ${toolName} output while escaping other controls`, () => {
       // given:
