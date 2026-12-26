@@ -5,7 +5,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { sandboxCommand, sandboxEnv } from "../sandboxCommand.mjs";
+import { sandboxCommand } from "../sandboxCommand.mjs";
 import { writeTmpFile } from "../tmpfile.mjs";
 import { createSecretMasker } from "../utils/maskSecrets.mjs";
 import { matchValue } from "../utils/matchValue.mjs";
@@ -89,10 +89,9 @@ export function createExecCommandTool(config) {
      */
     impl: async (input) =>
       await noThrow(async () => {
-        const sandboxInvocation = config?.sandbox
+        const { command, args } = config?.sandbox
           ? rewriteInputForSandbox(input, config.sandbox)
-          : undefined;
-        const { command, args } = sandboxInvocation ?? input;
+          : input;
         return new Promise((resolve, _reject) => {
           const child = execFile(
             command,
@@ -100,7 +99,6 @@ export function createExecCommandTool(config) {
             {
               shell: false,
               env: {
-                ...sandboxEnv(sandboxInvocation?.command),
                 PWD: process.env.PWD,
                 PATH: process.env.PATH,
                 HOME: process.env.HOME,
@@ -240,7 +238,7 @@ export function createExecCommandTool(config) {
 /**
  * @param {ExecCommandInput} input
  * @param {SandboxConfig} sandbox
- * @returns {ExecCommandInput | undefined}
+ * @returns {ExecCommandInput}
  */
 function rewriteInputForSandbox(input, sandbox) {
   const matchedRule = (sandbox.rules || []).find((rule) =>
@@ -248,7 +246,7 @@ function rewriteInputForSandbox(input, sandbox) {
   );
 
   if (matchedRule?.mode === "unsandboxed") {
-    return undefined;
+    return input;
   }
 
   return sandboxCommand(sandbox, input, matchedRule?.additionalArgs);
