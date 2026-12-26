@@ -43,8 +43,11 @@ echo 'RUN unexpected' >> "$ca"
 preset=$(PLAIN_SANDBOX_PRESET_CA_CERT="$ca" plain-sandbox print_preset_dockerfile)
 # then:
 [[ "$preset" == *"/usr/local/share/ca-certificates/plain-sandbox.crt"*"$cert"*"update-ca-certificates"*"extrepo enable mise"* ]]
+grep -Fxq 'ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/plain-sandbox.crt' <<< "$preset"
 [[ "$preset" != *"RUN unexpected"* ]]
-[[ "$(PLAIN_SANDBOX_PRESET_CA_CERT= plain-sandbox print_preset_dockerfile)" != *"plain-sandbox.crt"* ]]
+without_ca=$(PLAIN_SANDBOX_PRESET_CA_CERT= plain-sandbox print_preset_dockerfile)
+[[ "$without_ca" != *"plain-sandbox.crt"* ]]
+[[ "$without_ca" != *"NODE_EXTRA_CA_CERTS"* ]]
 
 
 echo "case: replacing the CA at the same path changes the image and container"

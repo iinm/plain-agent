@@ -1468,6 +1468,9 @@ ENV LANG=en_US.UTF-8
 ENV EDITOR="vi"
 ENV MISE_DATA_DIR=/persistent/mise-data
 EOF
+  if test -n "$preset_ca_cert"; then
+    echo 'ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/plain-sandbox.crt'
+  fi
 }
 
 if test "$#" -gt 0; then
