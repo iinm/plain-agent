@@ -189,6 +189,18 @@ Built-in file tools also resolve paths and access files through the wrapper.
 
 The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
 
+#### TLS inspection with the default sandbox image
+
+If your organization inspects HTTPS traffic, export its trusted root CA as a single PEM certificate and set this variable on the host before starting Plain Agent:
+
+```sh
+export PLAIN_SANDBOX_PRESET_CA_CERT="$HOME/certs/company-root.pem"
+```
+
+The preset uses the host's `openssl` to read the certificate and installs it in Debian's system trust store during the build. The certificate remains in the image. Changing or unsetting it takes effect on the next sandbox invocation. Custom `--dockerfile` builds ignore this setting.
+
+If Docker cannot pull the base image, configure the CA in Docker Desktop first. The preset only runs after the base image is available.
+
 ### Memory File
 
 The agent maintains a memory file (`.plain-agent/memory/`) for each session to:

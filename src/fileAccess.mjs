@@ -14,7 +14,7 @@ import {
   isGitManagedExitStatus,
 } from "./gitManagedPath.mjs";
 import { resolveHostRealPath } from "./resolveHostRealPath.mjs";
-import { sandboxCommand } from "./sandboxCommand.mjs";
+import { sandboxCommand, sandboxEnv } from "./sandboxCommand.mjs";
 import { noThrowSync } from "./utils/noThrow.mjs";
 
 const PROCESS_TIMEOUT_MS = 5 * 60 * 1000;
@@ -275,6 +275,7 @@ function sandboxFileAccess(sandbox, env) {
     const child = spawn(invocation.command, invocation.args, {
       detached: useProcessGroup,
       env: {
+        ...sandboxEnv(invocation.command),
         PWD: process.env.PWD,
         PATH: process.env.PATH,
         HOME: process.env.HOME,

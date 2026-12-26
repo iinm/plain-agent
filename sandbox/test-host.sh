@@ -32,6 +32,47 @@ actual=$(PLAIN_SANDBOX_PRESET_BASE_IMAGE="debian:bookworm-slim" plain-sandbox pr
 test "$actual" = "debian:bookworm-slim"
 
 
+echo "case: preset trusts only the parsed CA before downloading tools"
+# given:
+ca="$temp_dir/company root.pem"
+openssl req -new -x509 -newkey rsa:2048 -nodes -subj /CN=SandboxTest \
+  -keyout /dev/null -out "$ca" 2>/dev/null
+cert=$(cat "$ca")
+echo 'RUN unexpected' >> "$ca"
+# when:
+preset=$(PLAIN_SANDBOX_PRESET_CA_CERT="$ca" plain-sandbox print_preset_dockerfile)
+# then:
+[[ "$preset" == *"/usr/local/share/ca-certificates/plain-sandbox.crt"*"$cert"*"update-ca-certificates"*"extrepo enable mise"* ]]
+[[ "$preset" != *"RUN unexpected"* ]]
+[[ "$(PLAIN_SANDBOX_PRESET_CA_CERT= plain-sandbox print_preset_dockerfile)" != *"plain-sandbox.crt"* ]]
+
+
+echo "case: replacing the CA at the same path changes the image and container"
+# given:
+before=$(PLAIN_SANDBOX_PRESET_CA_CERT="$ca" plain-sandbox --dry-run true)
+# when:
+openssl req -new -x509 -newkey rsa:2048 -nodes -subj /CN=Replacement \
+  -keyout /dev/null -out "$ca" 2>/dev/null
+after=$(PLAIN_SANDBOX_PRESET_CA_CERT="$ca" plain-sandbox --dry-run true)
+# then:
+test "$(grep 'docker build' <<< "$before")" != "$(grep 'docker build' <<< "$after")"
+test "$(grep 'docker stop' <<< "$before")" != "$(grep 'docker stop' <<< "$after")"
+
+
+echo "case: a bad CA path or invalid certificate fails only for the preset"
+# given:
+echo 'invalid' > "$ca"
+for path in "$ca" "$temp_dir/missing"; do
+  # when:
+  status=0
+  out=$(PLAIN_SANDBOX_PRESET_CA_CERT="$path" plain-sandbox --dry-run true 2>&1) || status=$?
+  # then:
+  test "$status" -ne 0
+  grep -Fq "PLAIN_SANDBOX_PRESET_CA_CERT" <<< "$out"
+  PLAIN_SANDBOX_PRESET_CA_CERT="$path" plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" true >/dev/null
+done
+
+
 echo "case: --help option displays help message"
 # when/then:
 "$SCRIPT_DIR/bin/plain-sandbox" --help | grep -qE "^Usage"

@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createExecCommandTool } from "./execCommand.mjs";
 
 describe("execCommandTool", () => {
@@ -197,6 +198,34 @@ Error: Command failed: node -e process.exit(1)
         "command must not start with '-'",
       );
     }
+  });
+
+  it("passes the preset CA path to plain-sandbox", async (t) => {
+    // given:
+    const original = process.env.PLAIN_SANDBOX_PRESET_CA_CERT;
+    t.after(() => {
+      if (original === undefined)
+        delete process.env.PLAIN_SANDBOX_PRESET_CA_CERT;
+      else process.env.PLAIN_SANDBOX_PRESET_CA_CERT = original;
+    });
+    process.env.PLAIN_SANDBOX_PRESET_CA_CERT = "/missing/company root.pem";
+    const tool = createExecCommandTool({
+      sandbox: {
+        command: fileURLToPath(
+          new URL("../../sandbox/bin/plain-sandbox", import.meta.url),
+        ),
+        args: ["--dry-run"],
+      },
+    });
+
+    // when:
+    const result = await tool.impl({ command: "true" });
+
+    // then:
+    assert.match(
+      String(result),
+      /PLAIN_SANDBOX_PRESET_CA_CERT.*company root.pem/,
+    );
   });
 
   it("runs command in sandbox", async () => {

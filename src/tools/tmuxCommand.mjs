@@ -4,6 +4,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { sandboxEnv } from "../sandboxCommand.mjs";
 import { noThrow } from "../utils/noThrow.mjs";
 
 const OUTPUT_MAX_LENGTH = 1024 * 8;
@@ -70,6 +71,7 @@ export function createTmuxCommandTool(config) {
         const execFileOptions = {
           shell: false,
           env: {
+            ...sandboxEnv(config?.sandbox?.command),
             PWD: process.env.PWD,
             PATH: process.env.PATH,
             HOME: process.env.HOME,
