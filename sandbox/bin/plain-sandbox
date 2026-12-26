@@ -19,6 +19,7 @@ $SCRIPT_NAME - Run a command in a sandboxed Docker environment
 
 Usage: $SCRIPT_NAME [--dockerfile FILE]
            [--platform PLATFORM]
+           [--cpus COUNT] [--memory SIZE]
            [--env KEY=VALUE]
            [--env-file FILE]
            [--allow-write] [--allow-net [DESTINATIONS|--]]
@@ -52,6 +53,8 @@ Options:
   --env-file FILE           Path to a .env file to load environment variables from.
   --platform                Specify the platform for image building and container execution
                             (e.g., linux/arm64 or linux/amd64).
+  --cpus COUNT              Limit container CPU usage to COUNT CPUs (e.g., 0.5 or 2).
+  --memory SIZE             Limit container RAM in bytes or with a unit (e.g., 512m or 2g).
   --allow-write             Allow write access to the project root inside the container.
                             By default, the project root (git root or current directory)
                             is read-only.
@@ -198,6 +201,8 @@ main() {
   local no_cache="no"
   local rebuild="no"
   local platform=""
+  local cpus=""
+  local memory=""
   local keep_alive_seconds="0"
  
   while test "$#" -gt 0; do
@@ -205,6 +210,22 @@ main() {
       --help        ) help; return 0 ;;
       --dockerfile  ) dockerfile="$2"; shift 2 ;;
       --platform    ) platform="$2"; shift 2 ;;
+      --cpus )
+        if [[ ! ${2:-} =~ ^[0-9]*[.]?[0-9]+$ || ! $2 =~ [1-9] ]]; then
+          echo "Error: --cpus requires a positive number (e.g., 1.5)" >&2
+          return 1
+        fi
+        cpus="$2"
+        shift 2
+        ;;
+      --memory )
+        if [[ ! ${2:-} =~ ^[0-9]+([.][0-9]+)?([kKmMgGtTpP][iI]?)?[bB]?$ || ! $2 =~ [1-9] ]]; then
+          echo "Error: --memory requires a positive size (e.g., 512m or 2g)" >&2
+          return 1
+        fi
+        memory="$2"
+        shift 2
+        ;;
       --allow-write ) allow_write="yes"; shift ;;
       --allow-net   )
         allow_net="yes"
@@ -337,6 +358,9 @@ main() {
     "${env_vars[@]:-}"
     "$platform"
   )
+  if test -n "$cpus$memory"; then
+    sandbox_args+=("$cpus" "$memory")
+  fi
 
   # save stdout, stderr
   exec 3>&1
@@ -460,6 +484,12 @@ main() {
     )
     if test -n "$platform"; then
       docker_run_opts+=(--platform "$platform")
+    fi
+    if test -n "$cpus"; then
+      docker_run_opts+=(--cpus "$cpus")
+    fi
+    if test -n "$memory"; then
+      docker_run_opts+=(--memory "$memory")
     fi
     if test -n "$env_file"; then
       docker_run_opts+=(--env-file "$env_file")

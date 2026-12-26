@@ -70,6 +70,29 @@ grep -qE "DRY_RUN: docker build .+ --platform linux/amd64" <<< "$out"
 grep -qE "DRY_RUN: docker run .+ --platform linux/amd64" <<< "$out"
 
 
+echo "case: CPU and memory limits apply only to docker run"
+# given:
+args=(--dry-run --dockerfile "$minimal_dockerfile")
+# when:
+default_run=$(plain-sandbox "${args[@]}" true)
+out=$(plain-sandbox "${args[@]}" --cpus 1.5 --memory 512m true)
+# then:
+if grep -Eq ' --(cpus|memory) ' <<< "$default_run"; then exit 1; fi
+grep -qE "DRY_RUN: docker run .+ --cpus 1.5 --memory 512m " <<< "$out"
+test "$(grep -Ec ' --(cpus|memory) ' <<< "$out")" -eq 1
+
+
+echo "case: invalid resource limits are rejected"
+for option in --cpus --memory; do
+  for value in "" 0 -1 invalid; do
+    # when:
+    if out=$(plain-sandbox --dry-run "$option" "$value" true 2>&1); then exit 1; fi
+    # then:
+    grep -Fq "Error: $option" <<< "$out"
+  done
+done
+
+
 echo "case: --tty option enables tty allocation"
 # when:
 out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --tty true)
