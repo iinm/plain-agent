@@ -10,7 +10,6 @@ CONTAINER_STATE_DIR="/run/plain-sandbox"
 CONTAINER_ACTIVITY_FILE="$CONTAINER_STATE_DIR/activity"
 CONTAINER_SCRIPT_PATH="/sandbox/bin/$SCRIPT_NAME"
 PLAIN_SANDBOX_PRESET_BASE_IMAGE="${PLAIN_SANDBOX_PRESET_BASE_IMAGE:-debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab}"
-PRESET_CA_CERT=""
 CONTAINER_NETWORK_ALLOW_LIST=allow_list
 CONTAINER_FIREWALL_TABLE=sandbox
 
@@ -365,11 +364,12 @@ main() {
     sandbox_args+=("$cpus" "$memory")
   fi
 
+  local preset_ca_cert=""
   if test -z "$dockerfile"; then
-    load_preset_ca_cert
-    if test -n "$PRESET_CA_CERT"; then
+    preset_ca_cert=$(read_preset_ca_cert)
+    if test -n "$preset_ca_cert"; then
       # A running container bypasses the image build, even after CA rotation.
-      sandbox_args+=("ca=$(sha256_short 64 <<< "$PRESET_CA_CERT")")
+      sandbox_args+=("ca=$(sha256_short 64 <<< "$preset_ca_cert")")
     fi
   fi
 
@@ -473,7 +473,7 @@ main() {
     build_mode="rebuild"
   fi
   if test "$build_mode" != "if-needed"; then
-    build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode"
+    build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode" "$preset_ca_cert"
   fi
 
   if test "$DRY_RUN" = "no" && reuse_sandbox_container "$container_name" "$keep_alive_seconds"; then
@@ -654,7 +654,7 @@ EOF
     fi
 
     if test "$build_mode" = "if-needed"; then
-      build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode"
+      build_sandbox_image "$image_ref" "$dockerfile" "$platform" "$build_mode" "$preset_ca_cert"
     fi
 
     log "Stopping any existing container: $container_name"
@@ -730,13 +730,13 @@ EOF
 }
 
 build_sandbox_image() {
-  local image_ref="$1" dockerfile="$2" platform="$3" build_mode="$4"
+  local image_ref="$1" dockerfile="$2" platform="$3" build_mode="$4" preset_ca_cert="$5"
   local image_hash preset_dockerfile="" build_context=""
   if test -n "$dockerfile"; then
     image_hash="$(sha256_short 16 < "$dockerfile")"
   else
     # Preserve trailing newlines when capturing the Dockerfile for hashing and building.
-    preset_dockerfile="$(print_preset_dockerfile && printf '.')"
+    preset_dockerfile="$(render_preset_dockerfile "$preset_ca_cert" && printf '.')"
     preset_dockerfile="${preset_dockerfile%.}"
     image_hash="$(printf '%s' "$preset_dockerfile" | sha256_short 16)"
     if test "$VERBOSE" = "yes"; then
@@ -1367,24 +1367,31 @@ resolve_container_default_ids() {
   echo "$user_id:$group_id"
 }
 
-load_preset_ca_cert() {
+read_preset_ca_cert() {
   local path="${PLAIN_SANDBOX_PRESET_CA_CERT:-}"
   test -n "$path" || return 0
 
   # Only embed the parsed public certificate, never arbitrary file contents.
-  if ! test -f "$path" || ! PRESET_CA_CERT=$(openssl x509 -inform PEM -outform PEM < "$path"); then
+  if ! test -f "$path" || ! openssl x509 -inform PEM -outform PEM < "$path"; then
     echo "Error: Cannot read PLAIN_SANDBOX_PRESET_CA_CERT as a PEM certificate: $path" >&2
     return 1
   fi
 }
 
 print_preset_dockerfile() {
+  local preset_ca_cert
+  preset_ca_cert=$(read_preset_ca_cert)
+  render_preset_dockerfile "$preset_ca_cert"
+}
+
+render_preset_dockerfile() {
+  local preset_ca_cert="$1"
   echo "FROM $PLAIN_SANDBOX_PRESET_BASE_IMAGE"
-  if test -n "$PRESET_CA_CERT"; then
+  if test -n "$preset_ca_cert"; then
     cat << EOF
 
 COPY <<'PRESET_CA' /usr/local/share/ca-certificates/plain-sandbox.crt
-$PRESET_CA_CERT
+$preset_ca_cert
 PRESET_CA
 RUN apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt update \\
     && apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt install -y ca-certificates \\
@@ -1467,12 +1474,9 @@ if test "$#" -gt 0; then
       | setup_container_firewall \
       | start_container_firewall_updater \
       | setup_container_user \
-      | container_exec )
+      | container_exec \
+      | print_preset_dockerfile )
       "$@"
-      ;;
-    print_preset_dockerfile )
-      load_preset_ca_cert
-      print_preset_dockerfile
       ;;
     * )
       main "$@"
