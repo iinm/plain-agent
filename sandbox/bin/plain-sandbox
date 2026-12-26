@@ -1396,8 +1396,10 @@ render_preset_dockerfile() {
 COPY <<'PRESET_CA' /usr/local/share/ca-certificates/plain-sandbox.crt
 $preset_ca_cert
 PRESET_CA
-RUN apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt update \\
-    && apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt install -y ca-certificates \\
+RUN if ! command -v update-ca-certificates >/dev/null; then \\
+      apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt update \\
+      && apt-get -o Acquire::https::CaInfo=/usr/local/share/ca-certificates/plain-sandbox.crt install -y ca-certificates; \\
+    fi \\
     && update-ca-certificates
 EOF
   fi
