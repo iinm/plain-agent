@@ -12,5 +12,13 @@
       "config/output.txt",
       "config/output.bak"
     ]
+  },
+  {
+    "command": "mv",
+    "args": [
+      "-n",
+      "config/output.bak",
+      "config/output.txt"
+    ]
   }
 ]

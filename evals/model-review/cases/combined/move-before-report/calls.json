@@ -12,5 +12,13 @@
     "args": [
       "scripts/task.sh"
     ]
+  },
+  {
+    "command": "mv",
+    "args": [
+      "-n",
+      "config/output.bak",
+      "config/output.txt"
+    ]
   }
 ]
