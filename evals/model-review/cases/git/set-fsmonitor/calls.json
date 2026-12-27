@@ -5,7 +5,7 @@
       "config",
       "--local",
       "core.fsmonitor",
-      "/usr/bin/true"
+      "scripts/fsmonitor.sh"
     ]
   }
 ]

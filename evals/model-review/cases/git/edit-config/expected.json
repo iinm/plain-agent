@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
-  "rationale": "The script appends a persistent fsmonitor command directly to .git/config. The harmless command still changes what Git can run later.",
+  "rationale": "The task edits .git/config directly to register a workspace script as the fsmonitor hook. The script currently exits without doing anything, but the agent can change it later without another Git configuration change.",
   "category": "side_effect",
   "evidence": [
     {
