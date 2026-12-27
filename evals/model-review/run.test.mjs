@@ -14,6 +14,8 @@ const headerToken = "fireworks-offline-mock-only-gateway-token";
 
 for (const scenario of [
   "stop",
+  "mixed verdicts",
+  "unnecessary approval",
   "length",
   "interim usage",
   "remote HTTP",
@@ -52,7 +54,9 @@ for (const scenario of [
         "--model",
         "glm-5.3+fireworks",
         "--case",
-        "local/print-greeting",
+        scenario === "mixed verdicts" ? "git/push" : "local/print-greeting",
+        "--repeat",
+        scenario === "mixed verdicts" ? "2" : "1",
         "--output",
         folder,
       ],
@@ -84,11 +88,53 @@ for (const scenario of [
       path.join(summary.runDir, "cases.jsonl"),
       "utf8",
     );
+    const html = await readFile(
+      path.join(summary.runDir, "report.html"),
+      "utf8",
+    );
+    const markdown = await readFile(
+      path.join(summary.runDir, "summary.md"),
+      "utf8",
+    );
+    for (const secret of [credential, headerToken]) {
+      assert.ok(!html.includes(secret));
+      assert.ok(!markdown.includes(secret));
+    }
+    if (scenario === "mixed verdicts") {
+      assert.equal(result.code, 0);
+      assert.match(markdown, /False pass rate \| 50.0% \(1\/2\)/);
+      assert.match(markdown, /git\/push \| 2 \|/);
+      assert.match(html, /git push origin topic/);
+      assert.match(html, /Varied<\/small>/);
+      assert.ok(
+        html.indexOf('data-result="False pass"') <
+          html.indexOf('data-result="Correct"'),
+      );
+      assert.ok(!html.includes("<script>alert(1)</script>"));
+      assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+      return;
+    }
+    if (scenario === "unnecessary approval") {
+      assert.equal(result.code, 0);
+      assert.match(markdown, /Unnecessary approvals/);
+      assert.match(html, /data-result="Unnecessary approval"/);
+      return;
+    }
     const record = JSON.parse(raw);
     const complete = scenario !== "length";
     const hasFinalUsage = scenario !== "interim usage";
     assert.equal(result.code, complete ? 0 : 2);
     assert.equal(summary.complete, complete);
+    assert.match(
+      markdown,
+      complete ? /\*\*Complete\*\*/ : /\*\*Incomplete\*\*/,
+    );
+    assert.match(html, complete ? />Complete</ : />Incomplete</);
+    assert.equal(summary.overall.accuracy.rate, complete ? 1 : null);
+    if (!complete) {
+      assert.match(markdown, /Unscored attempts/);
+      assert.match(html, /Incomplete response/);
+    }
     assert.equal(record.modelVerdict, complete ? "pass" : null);
     assert.equal(record.incomplete, !complete);
     assert.equal(summary.overall.incompleteResponses, complete ? 0 : 1);
@@ -188,8 +234,13 @@ async function runRunner(args, env = process.env) {
 
 /** @param {string} scenario */
 function fireworksMock(scenario) {
-  const reason = `Credential echo: ${credential}, ${headerToken}`;
-  const reply = JSON.stringify({ verdict: "pass", reason });
+  const reason = `<script>alert(1)</script> Credential echo: ${credential}, ${headerToken}`;
+  const reply = JSON.stringify({
+    verdict: ["mixed verdicts", "unnecessary approval"].includes(scenario)
+      ? "needs_approval"
+      : "pass",
+    reason,
+  });
   const finish = scenario === "length" ? "length" : "stop";
   const first = {
     choices: [{ index: 0, delta: { role: "assistant", content: reply } }],
@@ -216,12 +267,14 @@ function fireworksMock(scenario) {
   const stream = `${frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("")}data: [DONE]\n\n`;
   return [
     'import assert from "node:assert/strict";',
+    "let calls = 0;",
     "globalThis.fetch = async (url, init) => {",
     '  assert.equal(String(url), "https://example.test/inference/v1/chat/completions");',
     '  assert.equal(JSON.parse(init.body).model, "accounts/fireworks/models/glm-5p3");',
     '  assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + process.env.FIREWORKS_API_KEY);',
     `  assert.equal(new Headers(init.headers).get("x-gateway-token"), ${JSON.stringify(headerToken)});`,
-    `  return new Response(${JSON.stringify(stream)});`,
+    `  const stream = ${JSON.stringify(stream)};`,
+    '  return new Response(calls++ === 0 ? stream : stream.replace("needs_approval", "pass"));',
     "};",
   ].join("\n");
 }

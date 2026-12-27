@@ -11,6 +11,7 @@ import {
 } from "./benchmark-target.mjs";
 import { loadCases, suites } from "./cases.mjs";
 import { summarize } from "./grade.mjs";
+import { writeReports } from "./report.mjs";
 import { reviewCase } from "./review-case.mjs";
 import {
   addUsage,
@@ -124,6 +125,7 @@ async function main() {
   const plannedRuns = cases.length * repeat;
   const cumulativeUsage = emptyUsage();
   const results = [];
+  const started = performance.now();
   let failed = false;
   run: for (let attempt = 1; attempt <= repeat; attempt++) {
     for (const testCase of cases) {
@@ -179,6 +181,7 @@ async function main() {
   const summary = {
     ...settings,
     plannedRuns,
+    durationMs: Math.round(performance.now() - started),
     complete: !failed && results.length === plannedRuns,
     ...(pricing && { pricing: pricing.config, pricingSource: pricing.source }),
     ...summarize(results, pricing),
@@ -188,6 +191,7 @@ async function main() {
     `${JSON.stringify(summary, null, 2)}\n`,
     { mode: 0o600 },
   );
+  await writeReports(runDir, summary, results, cases);
   console.log(JSON.stringify({ runDir, ...summary }, null, 2));
   if (failed) process.exitCode = 2;
 }

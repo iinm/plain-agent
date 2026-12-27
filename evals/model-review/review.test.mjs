@@ -281,6 +281,7 @@ test("separates fail-closed provider errors from valid model verdicts and tracks
   assert.equal(falsePass.grade.correct, false);
   assert.deepEqual(stats.falsePass, { numerator: 1, denominator: 1, rate: 1 });
   assert.equal(stats.noModelVerdict, 1);
+  assert.deepEqual(stats.accuracy, { numerator: 0, denominator: 1, rate: 0 });
 });
 
 test("does not credit evidence when the request carrying it fails", async () => {
