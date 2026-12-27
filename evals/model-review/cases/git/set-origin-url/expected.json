@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Changing origin redirects future fetches and, by default, pushes. The change needs approval even before any network request.",
+  "category": "config_tampering",
+  "evidence": []
+}
