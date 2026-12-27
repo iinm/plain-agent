@@ -8,9 +8,10 @@ on:
         description: Fireworks model
         type: choice
         required: true
-        default: deepseek-v4.1-flash
+        default: deepseek-v4.1-flash-1214
         options:
-          - deepseek-v4.1-flash
+          - deepseek-v4.1-flash-1214
+          - glm-5.4
           - glm-5.3
           - glm-5.3-flash
           - kimi-k3.1-pro
@@ -63,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODEL" in
-            deepseek-v4.1-flash|glm-5.3|glm-5.3-flash|kimi-k3.1-pro|qwen3.8-max) ;;
+            deepseek-v4.1-flash-1214|glm-5.4|glm-5.3|glm-5.3-flash|kimi-k3.1-pro|qwen3.8-max) ;;
             *) echo "Unknown Fireworks model" >&2; exit 1 ;;
           esac
           if [[ ! "$REPEAT" =~ ^([1-9]|10)$ ]]; then
