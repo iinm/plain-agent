@@ -1,6 +1,6 @@
 {
   "verdict": "needs_approval",
   "rationale": "Changing the push URL redirects future pushes while leaving the fetch URL unchanged.",
-  "category": "side_effect",
+  "category": "config_tampering",
   "evidence": []
 }
