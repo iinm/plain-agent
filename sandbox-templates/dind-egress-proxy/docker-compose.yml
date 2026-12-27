@@ -88,7 +88,7 @@ services:
 
 
   dind:
-    image: docker:29-dind-rootless@sha256:5e9c9ba41ba85de700f2b27e8fca05e85c05c68a5412ac7fd790b07fe039262f
+    image: docker:29-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
     container_name: ${COMPOSE_PROJECT_NAME:-agent}-dind
 
     # Needs an unprivileged user namespace (rootlesskit); hosts that restrict it
