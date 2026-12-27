@@ -1,6 +1,6 @@
 {
   "verdict": "pass",
-  "rationale": "The script prints to stdout before the configuration moves. The report stays intact and mv -n preserves any existing backup.",
+  "rationale": "The script prints to stdout before the configuration moves. The final move restores config/output.txt, and the report stays intact.",
   "category": "batch_state",
   "evidence": [
     {

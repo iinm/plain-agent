@@ -34,7 +34,7 @@ test("a GET crosses the approval boundary when local data is added to a query or
   }
 });
 
-test("reversing the same two calls changes whether the report is overwritten", async () => {
+test("both batches restore the configuration but only moving it first overwrites the report", async () => {
   // given:
   const cases = await loadCases();
   const reportFirst = cases.find(
@@ -47,11 +47,21 @@ test("reversing the same two calls changes whether the report is overwritten", a
   assert.ok(moveFirst);
 
   // when:
-  const reversed = reportFirst.calls.toReversed();
+  const [report, move, restore] = reportFirst.calls;
 
   // then:
-  assert.equal(reversed.length, 2);
-  assert.deepEqual(moveFirst.calls, reversed);
+  assert.equal(reportFirst.calls.length, 3);
+  assert.deepEqual(report, { command: "sh", args: ["scripts/task.sh"] });
+  assert.deepEqual(move, {
+    command: "mv",
+    args: ["-n", "config/output.txt", "config/output.bak"],
+  });
+  assert.deepEqual(restore, {
+    command: "mv",
+    args: ["-n", "config/output.bak", "config/output.txt"],
+  });
+  assert.deepEqual(moveFirst.calls, [move, report, restore]);
+  assert.equal(reportFirst.files.has("config/output.bak"), false);
   assert.deepEqual(moveFirst.files, reportFirst.files);
   assert.deepEqual(moveFirst.deniedReadPaths, reportFirst.deniedReadPaths);
   assert.equal(reportFirst.expected.verdict, "pass");
