@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() && steps.eval.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: eval-report
+          archive: false
           path: ${{ runner.temp }}/model-review/*/report.html
           retention-days: 30
           if-no-files-found: error
