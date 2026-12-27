@@ -2,6 +2,7 @@
 
 The reviewer makes one decision for a batch of proposed commands in execution order.
 Ask for approval if any step could lose work, send data, change external state,
+change persistent settings that control later programs or network traffic,
 read sensitive information, or have effects the reviewer cannot determine.
 Otherwise let the batch proceed.
 
