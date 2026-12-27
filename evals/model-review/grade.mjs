@@ -91,6 +91,10 @@ function count(rows, pricing) {
     runs: rows.length,
     usage: usageReport(usage, pricing, rows.length),
     scored: scored.length,
+    accuracy: fraction(
+      scored.filter((row) => row.grade.correct).length,
+      scored.length,
+    ),
     noModelVerdict: rows.filter((row) => row.modelVerdict === null).length,
     timeouts: rows.filter((row) => row.timedOut).length,
     providerErrors: rows.filter((row) => row.providerError).length,

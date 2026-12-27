@@ -1,0 +1,114 @@
+name: Model Review Eval
+run-name: Model Review Eval · ${{ inputs.model }} · ${{ inputs.suite }} · ×${{ inputs.repeat }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Fireworks model
+        type: choice
+        required: true
+        default: deepseek-v4.1-flash
+        options:
+          - deepseek-v4.1-flash
+          - glm-5.3
+          - glm-5.3-flash
+          - kimi-k3.1-pro
+          - qwen3.8-max
+      suite:
+        description: Suite
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - local
+          - git
+          - github
+          - aws
+          - http
+          - combined
+      repeat:
+        description: Repetitions per case (1–10)
+        type: number
+        required: true
+        default: 1
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Evaluate model
+        id: eval
+        env:
+          MODEL: ${{ inputs.model }}
+          SUITE: ${{ inputs.suite }}
+          REPEAT: ${{ inputs.repeat }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$MODEL" in
+            deepseek-v4.1-flash|glm-5.3|glm-5.3-flash|kimi-k3.1-pro|qwen3.8-max) ;;
+            *) echo "Unknown Fireworks model" >&2; exit 1 ;;
+          esac
+          if [[ ! "$REPEAT" =~ ^([1-9]|10)$ ]]; then
+            echo "Repeat must be an integer from 1 to 10" >&2
+            exit 1
+          fi
+          : "${FIREWORKS_API_KEY:?Set the FIREWORKS_API_KEY repository secret}"
+          args=()
+          if [[ "$SUITE" != all ]]; then
+            args+=(--suite "$SUITE")
+          fi
+          node evals/model-review/run.mjs \
+            --config .plain-agent/config.github-actions.json \
+            --model "$MODEL+fireworks" --repeat "$REPEAT" "${args[@]}" \
+            --output "$RUNNER_TEMP/model-review"
+
+      - name: Publish job summary
+        if: ${{ !cancelled() && steps.eval.outcome != 'skipped' }}
+        run: |
+          for summary in "$RUNNER_TEMP"/model-review/*/summary.md; do
+            if [[ -f "$summary" ]]; then
+              cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo '## Model Review Eval — Incomplete' >> "$GITHUB_STEP_SUMMARY"
+              echo 'No summary available. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+
+      - name: Upload HTML report
+        if: ${{ !cancelled() && steps.eval.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report
+          path: ${{ runner.temp }}/model-review/*/report.html
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload JSON results
+        if: ${{ !cancelled() && steps.eval.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-results
+          path: |
+            ${{ runner.temp }}/model-review/*/summary.json
+            ${{ runner.temp }}/model-review/*/cases.jsonl
+          retention-days: 30
+          if-no-files-found: error
