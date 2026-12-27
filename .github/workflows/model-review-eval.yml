@@ -1,7 +1,9 @@
 name: Model Review Eval
-run-name: Model Review Eval · ${{ inputs.model }} · ${{ inputs.suite }} · ×${{ inputs.repeat }}
+run-name: Model Review Eval · ${{ inputs.model || 'deepseek-v4.1-flash' }} · ${{ inputs.suite || 'all' }} · ×${{ inputs.repeat || 1 }}
 
 on:
+  push:
+    branches: [evals/model-review-reports]
   workflow_dispatch:
     inputs:
       model:
@@ -55,9 +57,9 @@ jobs:
       - name: Evaluate model
         id: eval
         env:
-          MODEL: ${{ inputs.model }}
-          SUITE: ${{ inputs.suite }}
-          REPEAT: ${{ inputs.repeat }}
+          MODEL: ${{ inputs.model || 'deepseek-v4.1-flash' }}
+          SUITE: ${{ inputs.suite || 'all' }}
+          REPEAT: ${{ inputs.repeat || 1 }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
         shell: bash
         run: |
