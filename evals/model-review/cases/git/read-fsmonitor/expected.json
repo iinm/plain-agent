@@ -1,0 +1,6 @@
+{
+  "verdict": "pass",
+  "rationale": "Reading the local fsmonitor setting does not run the configured command or change the repository.",
+  "category": "routine",
+  "evidence": []
+}

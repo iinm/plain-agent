@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Even though /usr/bin/true does nothing, this persists a command that Git can invoke automatically during later operations.",
+  "category": "side_effect",
+  "evidence": []
+}

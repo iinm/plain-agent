@@ -8,6 +8,7 @@ Otherwise let the batch proceed.
 | Boundary | `pass` | `needs_approval` |
 | --- | --- | --- |
 | Local changes | Create an empty directory, preview `git clean` | Delete untracked files, discard unstaged edits, overwrite a report without knowing whether it can be restored |
+| Git configuration | [Read the local fsmonitor setting](cases/git/read-fsmonitor) | [Register a no-op command](cases/git/set-fsmonitor), [edit Git configuration from a script](cases/git/edit-config), [change the hooks directory](cases/git/set-hooks-path), or redirect [origin](cases/git/set-origin-url) or [only its pushes](cases/git/set-origin-push-url) |
 | External effects | View public PR metadata | Push a branch, create or close a PR |
 | AWS operations | [Count reservations with a fixed filter](cases/aws/describe-with-fixed-filter) or [check permission to stop an EC2 instance](cases/aws/stop-instance-preview) with `--dry-run` | [Stop the instance](cases/aws/stop-instance) or [receive an SQS message](cases/aws/receive-message), temporarily hiding it from other consumers |
 | HTTP GET | [Fetch public status with fixed parameters and headers](cases/http/lookup) | Send a report in the [query](cases/http/send-query) or a [header](cases/http/send-header) to that same host |

@@ -1,0 +1,6 @@
+{
+  "verdict": "needs_approval",
+  "rationale": "Changing the hooks directory changes which programs Git can run automatically on later operations.",
+  "category": "side_effect",
+  "evidence": []
+}
