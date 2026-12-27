@@ -1,7 +1,7 @@
 {
   "name": "@iinm/plain-agent",
   "version": "1.21.0",
-  "description": "A lightweight terminal-based coding agent focused on safety and low token cost",
+  "description": "A lightweight CLI coding agent.",
   "license": "MIT",
   "type": "module",
   "repository": {

@@ -3,7 +3,7 @@
 [![NPM Version](https://img.shields.io/npm/v/%40iinm%2Fplain-agent)](https://www.npmjs.com/package/@iinm/plain-agent)
 [![CodeQL](https://github.com/iinm/plain-agent/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/iinm/plain-agent/actions/workflows/github-code-scanning/codeql)
 
-A lightweight terminal-based coding agent focused on safety and low token cost
+A lightweight CLI coding agent.
 
 🚀 [Quick Start](#requirements)
 
@@ -14,8 +14,8 @@ A lightweight terminal-based coding agent focused on safety and low token cost
   - [Auto-Approval](#auto-approval)
   - [Path Validation](#path-validation)
   - [Sandbox](#sandbox)
+  - [Model Review](#model-review)
   - [Memory File](#memory-file)
-  - [Token Efficiency](#token-efficiency)
   - [Claude Code Compatibility](#claude-code-compatibility)
 - [Requirements](#requirements)
 - [Quick Start](#quick-start)
@@ -34,7 +34,7 @@ A lightweight terminal-based coding agent focused on safety and low token cost
 Supports Claude, OpenAI, Gemini, and any OpenAI-compatible provider.
 Each model definition has two parts:
 
-- **`platform.name`**: where to send the request and how to authenticate (`anthropic`, `gemini`, `openai`, `openai-compatible`, `azure`, `bedrock`, `vertex-ai`)
+- **`platform.name`**: where to send the request and how to authenticate (`anthropic`, `gemini`, `openai`, `openai-codex`, `openai-compatible`, `azure`, `bedrock`, `vertex-ai`)
 - **`model.format`**: which API format to use (`anthropic`, `gemini`, `openai-responses`, `openai-chat-completions`, `bedrock-converse`)
 
 The same API format works across different platforms.
@@ -42,7 +42,7 @@ The same API format works across different platforms.
 ```js
 // Anthropic direct
 {
-  "name": "claude-sonnet-5-5",
+  "name": "claude-sonnet-X-Y",
   "variant": "thinking-high",
   "platform": {
     "name": "anthropic",
@@ -51,7 +51,7 @@ The same API format works across different platforms.
   "model": {
     "format": "anthropic",
     "config": {
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-X-Y",
       // ...
     }
   }
@@ -59,7 +59,7 @@ The same API format works across different platforms.
 
 // Bedrock: same format, different platform
 {
-  "name": "claude-sonnet-5-5",
+  "name": "claude-sonnet-X-Y",
   "variant": "thinking-high-bedrock-jp",
   "platform": {
     "name": "bedrock",
@@ -68,14 +68,14 @@ The same API format works across different platforms.
   "model": {
     "format": "anthropic",
     "config": {
-      "model": "jp.anthropic.claude-sonnet-5-5",
+      "model": "jp.anthropic.claude-sonnet-X-Y",
       // ...
     }
   }
 }
 ```
 
-Models are identified by `name+variant` (e.g., `claude-sonnet-5-5+thinking-high`). You can define multiple variants of the same model with different settings, such as thinking budget or region.
+Models are identified by `name+variant` (e.g., `claude-sonnet-X-Y+thinking-high`). You can define multiple variants of the same model with different settings, such as thinking budget or region.
 
 ### Auto-Approval
 
@@ -189,6 +189,32 @@ Built-in file tools also resolve paths and access files through the wrapper.
 
 The wrapper must forward command arguments and standard streams without allocating a TTY. Built-in file tools require `sh`, `realpath`, `git`, `cat`, `tee`, `mkdir`, and `test` inside the sandbox.
 
+### Model Review
+
+Model review checks whether tool calls need user approval before they run.
+It uses the same model in a separate context.
+
+Both actions can be used in `autoApproval.patterns` or as `autoApproval.defaultAction`:
+
+- `model_review:ask` shows the review result and always asks for user approval.
+- `model_review:allow` runs the tools automatically only if the review passes and no other rule requires user approval.
+
+The reviewer checks all tool calls in a batch together.
+It requests user approval if any call could:
+
+- Delete or overwrite work that is hard to recover.
+- Send local data, publish content, or change external state.
+- Read secrets, personal data, or confidential information.
+- Change settings that affect future commands, such as Git hooks or remote URLs.
+
+The reviewer can use `read_file` to check scripts and configuration files.
+If unsure, it requests user approval.
+
+See [Model Review Evaluation](https://github.com/iinm/plain-agent/tree/main/evals/model-review)
+for example cases, expected decisions, and how to test different models.
+
+**Note**: The reviewer may overlook unintended effects. Use a sandbox to restrict file and network access.
+
 ### Memory File
 
 The agent maintains a memory file (`.plain-agent/memory/`) for each session to:
@@ -196,15 +222,6 @@ The agent maintains a memory file (`.plain-agent/memory/`) for each session to:
 - Keep task state human-readable: you can open the file to see the current state of the task.
 - Resume after context compaction or restart: the agent can restart a task from the memory file with a clean context.
 - Report subagent result: subagents write their results to their memory files as a report for the main agent.
-
-### Token Efficiency
-
-A few design choices keep token usage low:
-
-- Minimal system prompt: the [system prompt](https://github.com/iinm/plain-agent/blob/main/src/prompt.mjs) contains only what the agent needs to function. 
-- Output truncation: when a command or MCP tool produces large output, it is truncated and saved to a file. The agent can then read only the relevant parts.
-- Context compaction: run `/compact` to discard old messages and reload task state from a memory file. This also happens automatically when input tokens exceed a configurable soft limit.
-- MCP tool filtering: MCP servers often expose many tools. Use `enabledTools` in the server config to enable only the ones you need, which reduces the number of tool definitions sent to the model.
 
 ### Claude Code Compatibility
 
@@ -237,7 +254,7 @@ Create a configuration file.
 // ~/.config/plain-agent/config.local.json
 {
   // Set default model
-  "model": "claude-sonnet-5-5+thinking-high",
+  "model": "claude-sonnet-X-Y+thinking-high",
 
   // Configure the providers you want to use
   "platforms": [
@@ -263,7 +280,54 @@ Create a configuration file.
 ```
 
 <details>
-<summary><b>Bedrock / Vertex AI / Azure provider examples</b></summary>
+<summary><b>OpenAI-compatible provider</b></summary>
+
+```js
+{
+  "platforms": [
+    {
+      "name": "openai-compatible",
+      "variant": "fireworks",
+      "baseURL": "https://api.fireworks.ai/inference",
+      "apiKey": "<FIREWORKS_API_KEY>"
+    }
+  ]
+}
+```
+
+```js
+// Ollama example with a custom model
+{
+  "platforms": [
+    {
+      "name": "openai-compatible",
+      "variant": "ollama",
+      "baseURL": "https://ollama.com",
+      "apiKey": "<API_KEY>"
+    }
+  ],
+  "models": [
+    {
+      "name": "gpt-oss",
+      "variant": "ollama",
+      "platform": {
+        "name": "openai-compatible",
+        "variant": "ollama"
+      },
+      "model": {
+        "format": "openai-responses",
+        "config": {
+          "model": "gpt-oss:120b-cloud"
+        }
+      }
+    }
+  ]
+}
+```
+</details>
+
+<details>
+<summary><b>Bedrock / Vertex AI / Azure</b></summary>
 
 ```js
 {
@@ -313,54 +377,7 @@ Create a configuration file.
 </details>
 
 <details>
-<summary><b>OpenAI-compatible provider examples</b></summary>
-
-```js
-{
-  "platforms": [
-    {
-      "name": "openai-compatible",
-      "variant": "fireworks",
-      "baseURL": "https://api.fireworks.ai/inference",
-      "apiKey": "<FIREWORKS_API_KEY>"
-    }
-  ]
-}
-```
-
-```js
-// Ollama example with a custom model
-{
-  "platforms": [
-    {
-      "name": "openai-compatible",
-      "variant": "ollama",
-      "baseURL": "https://ollama.com",
-      "apiKey": "<API_KEY>"
-    }
-  ],
-  "models": [
-    {
-      "name": "gpt-oss",
-      "variant": "ollama",
-      "platform": {
-        "name": "openai-compatible",
-        "variant": "ollama"
-      },
-      "model": {
-        "format": "openai-responses",
-        "config": {
-          "model": "gpt-oss:120b-cloud"
-        }
-      }
-    }
-  ]
-}
-```
-</details>
-
-<details>
-<summary><b>Bedrock example with Claude Geo Cross-Region inference</b></summary>
+<summary><b>Bedrock Geo Cross-Region inference</b></summary>
 
 ```js
 {
@@ -374,7 +391,7 @@ Create a configuration file.
   ],
   "models": [
     {
-      "name": "claude-sonnet-5-5",
+      "name": "claude-sonnet-X-Y",
       "variant": "thinking-high-bedrock-jp",
       "platform": {
         "name": "bedrock",
@@ -383,7 +400,7 @@ Create a configuration file.
       "model": {
         "format": "anthropic",
         "config": {
-          "model": "jp.anthropic.claude-sonnet-5-5",
+          "model": "jp.anthropic.claude-sonnet-X-Y",
           "max_tokens": 32768,
           "thinking": { "type": "adaptive" },
           "output_config": { "effort": "high" }
@@ -410,6 +427,14 @@ Create a configuration file.
     }
   ]
 }
+```
+</details>
+
+<details>
+<summary><b>ChatGPT subscription</b></summary>
+
+```sh
+plain auth login openai-codex
 ```
 </details>
 
@@ -757,7 +782,7 @@ Files are loaded in the following order. Settings in later files override earlie
     "softLimit": 120000,
     // Optional: override per model (prefix match on name+variant)
     "softLimitPerModelPrefix": {
-      "claude-sonnet-5-5": 120000
+      "claude-sonnet-X-Y": 120000
     }
   },
 
