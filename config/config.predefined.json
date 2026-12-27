@@ -789,6 +789,146 @@
       }
     },
     {
+      "name": "claude-sonnet-5-6",
+      "variant": "thinking-high",
+      "platform": {
+        "name": "anthropic",
+        "variant": "default",
+        "baseURL": "https://api.anthropic.com"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "claude-sonnet-5-6",
+          "max_tokens": 32768,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "high" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 2,
+          "output_tokens": 10,
+          "cache_read_input_tokens": 0.1,
+          "cache_creation_input_tokens": 2.5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-sonnet-5-6",
+      "variant": "thinking-max",
+      "platform": {
+        "name": "anthropic",
+        "variant": "default",
+        "baseURL": "https://api.anthropic.com"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "claude-sonnet-5-6",
+          "max_tokens": 64000,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "max" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 2,
+          "output_tokens": 10,
+          "cache_read_input_tokens": 0.1,
+          "cache_creation_input_tokens": 2.5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-opus-5-6",
+      "variant": "thinking-high",
+      "platform": {
+        "name": "anthropic",
+        "variant": "default",
+        "baseURL": "https://api.anthropic.com"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "claude-opus-5-6",
+          "max_tokens": 32768,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "high" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 4,
+          "output_tokens": 20,
+          "cache_read_input_tokens": 0.2,
+          "cache_creation_input_tokens": 5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-opus-5-6",
+      "variant": "thinking-max",
+      "platform": {
+        "name": "anthropic",
+        "variant": "default",
+        "baseURL": "https://api.anthropic.com"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "claude-opus-5-6",
+          "max_tokens": 64000,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "max" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 4,
+          "output_tokens": 20,
+          "cache_read_input_tokens": 0.2,
+          "cache_creation_input_tokens": 5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
       "name": "claude-fable-5-1",
       "variant": "thinking-high",
       "platform": {
@@ -1040,6 +1180,142 @@
         "format": "anthropic",
         "config": {
           "model": "global.anthropic.claude-opus-5-5",
+          "max_tokens": 64000,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "max" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 4,
+          "output_tokens": 20,
+          "cache_read_input_tokens": 0.2,
+          "cache_creation_input_tokens": 5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-sonnet-5-6",
+      "variant": "thinking-high-bedrock",
+      "platform": {
+        "name": "bedrock",
+        "variant": "default"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "global.anthropic.claude-sonnet-5-6",
+          "max_tokens": 32768,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "high" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 2,
+          "output_tokens": 10,
+          "cache_read_input_tokens": 0.1,
+          "cache_creation_input_tokens": 2.5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-sonnet-5-6",
+      "variant": "thinking-max-bedrock",
+      "platform": {
+        "name": "bedrock",
+        "variant": "default"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "global.anthropic.claude-sonnet-5-6",
+          "max_tokens": 64000,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "max" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 2,
+          "output_tokens": 10,
+          "cache_read_input_tokens": 0.1,
+          "cache_creation_input_tokens": 2.5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-opus-5-6",
+      "variant": "thinking-high-bedrock",
+      "platform": {
+        "name": "bedrock",
+        "variant": "default"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "global.anthropic.claude-opus-5-6",
+          "max_tokens": 32768,
+          "thinking": { "type": "adaptive" },
+          "output_config": { "effort": "high" }
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "input_tokens": 4,
+          "output_tokens": 20,
+          "cache_read_input_tokens": 0.2,
+          "cache_creation_input_tokens": 5
+        }
+      },
+      "autoCompact": {
+        "inputTokensKeys": [
+          "input_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens"
+        ]
+      }
+    },
+    {
+      "name": "claude-opus-5-6",
+      "variant": "thinking-max-bedrock",
+      "platform": {
+        "name": "bedrock",
+        "variant": "default"
+      },
+      "model": {
+        "format": "anthropic",
+        "config": {
+          "model": "global.anthropic.claude-opus-5-6",
           "max_tokens": 64000,
           "thinking": { "type": "adaptive" },
           "output_config": { "effort": "max" }
@@ -2345,6 +2621,31 @@
     },
 
     {
+      "name": "glm-5.4",
+      "variant": "fireworks",
+      "platform": {
+        "name": "openai-compatible",
+        "variant": "fireworks"
+      },
+      "model": {
+        "format": "openai-chat-completions",
+        "config": {
+          "model": "accounts/fireworks/models/glm-5p4"
+        }
+      },
+      "cost": {
+        "currency": "USD",
+        "unit": "1M",
+        "prices": {
+          "prompt_tokens": 1.4,
+          "prompt_tokens_details.cached_tokens": -1.14,
+          "completion_tokens": 4.4
+        }
+      },
+      "autoCompact": { "inputTokensKeys": ["prompt_tokens"] }
+    },
+
+    {
       "name": "glm-5.3-flash",
       "variant": "fireworks",
       "platform": {
@@ -2395,7 +2696,7 @@
     },
 
     {
-      "name": "deepseek-v4.1-flash",
+      "name": "deepseek-v4.1-flash-1214",
       "variant": "fireworks",
       "platform": {
         "name": "openai-compatible",
