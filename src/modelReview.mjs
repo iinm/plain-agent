@@ -10,7 +10,7 @@ import { readFileToolName } from "./tools/readFile.mjs";
 import { noThrow, noThrowSync } from "./utils/noThrow.mjs";
 
 const MAX_REVIEW_READS = 12;
-const MAX_REVIEW_REPAIRS = 1;
+const MAX_REVIEW_CORRECTIONS = 1;
 const REVIEW_TIMEOUT_MS = 60_000;
 const REVIEW_PROMPT = `Review the proposed calls in order. Return one verdict for the whole batch.
 
@@ -61,11 +61,12 @@ and "reason" (a brief concrete explanation without sensitive values).`;
  */
 
 /**
- * Assess a batch requested for model review. A failed read is returned to the
- * reviewer so it can continue when the missing content cannot change the
- * verdict. Pause, timeout, secret-bearing reads, unusable verdicts, and file
- * changes detected during re-verification require manual approval. The first
- * unusable verdict is retried once.
+ * Assess a batch requested for model review. A failed read or an unavailable
+ * tool request is returned to the reviewer so it can continue when the missing
+ * content cannot change the verdict. Invalid verdicts and unavailable tool
+ * requests share one corrective turn; a repeated failure requires manual
+ * approval. Pause, timeout, secret-bearing reads, and file changes detected
+ * during re-verification also require manual approval.
  * @param {ReviewContext} context
  * @param {MessageContentToolUse[]} toolUses
  * @param {ToolUseDecision[]} decisions
@@ -164,7 +165,7 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
   /** @type {{ read: MessageContentToolUse, result: MessageContentToolResult }[]} */
   const inspectedFiles = [];
   let readAttempts = 0;
-  let repairs = 0;
+  let corrections = 0;
   /** @type {ReviewFileReply[]} */
   let fileReplies = [];
   while (true) {
@@ -190,9 +191,11 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
     fileReplies = [];
 
     const { message } = output;
-    const reads = message.content.filter((part) => part.type === "tool_use");
+    const requestedTools = message.content.filter(
+      (part) => part.type === "tool_use",
+    );
     if (
-      reads.some(
+      requestedTools.some(
         ({ toolName }) => typeof toolName !== "string" || toolName.length === 0,
       )
     ) {
@@ -201,22 +204,16 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
         "model_error",
       );
     }
-    if (reads.some(({ toolName }) => toolName !== readFileToolName)) {
-      return needsApproval(
-        "Model requested a tool other than read_file.",
-        "unexpected_tool",
-      );
-    }
-    if (reads.length === 0) {
+    if (requestedTools.length === 0) {
       const parsed = parseReviewResult(textOf(message));
       if (!parsed.ok) {
-        if (repairs >= MAX_REVIEW_REPAIRS) {
+        if (corrections >= MAX_REVIEW_CORRECTIONS) {
           warnInvalidVerdict(parsed.detail);
           return needsApproval(
             `The review model returned an invalid verdict (${parsed.detail}).`,
           );
         }
-        repairs++;
+        corrections++;
         messages.push(...repairMessages(toolExecutor, message, parsed.detail));
         continue;
       }
@@ -250,32 +247,58 @@ async function inspectToolBatch(context, toolUses, decisions, signal) {
         "The review response contains configured secret values.",
       );
     }
-    if (readAttempts + reads.length > MAX_REVIEW_READS) {
+    const fileReads = requestedTools.filter(
+      ({ toolName }) => toolName === readFileToolName,
+    );
+    if (fileReads.length < requestedTools.length) {
+      if (corrections >= MAX_REVIEW_CORRECTIONS) {
+        return needsApproval(
+          "Model requested a tool other than read_file.",
+          "unexpected_tool",
+        );
+      }
+      corrections++;
+    }
+    if (readAttempts + fileReads.length > MAX_REVIEW_READS) {
       return needsApproval("The review reached its file-read limit.");
     }
 
-    for (const read of reads) {
+    const replies = [];
+    for (const request of requestedTools) {
+      if (request.toolName !== readFileToolName) {
+        replies.push(
+          errorToolResult(
+            toolExecutor,
+            request,
+            `Tool ${JSON.stringify(request.toolName)} is not available during model review. Only read_file is available.`,
+          ),
+        );
+        continue;
+      }
       if (!readTool) return needsApproval("The review has no file reader.");
       readAttempts++;
-      const result = await readReviewFile(context, read, signal);
+      const result = await readReviewFile(context, request, signal);
       if (result instanceof ReviewReadError) {
         // A denied read returns to the model, as in production auto-approval, so
         // it can decide whether the missing file changes the verdict. A redacted
         // read would repeat on retry, so it requires manual approval.
         if (result.kind === "redacted") return needsApproval(result.message);
+        const reply = errorToolResult(toolExecutor, request, result.message);
+        replies.push(reply);
         fileReplies.push({
-          read,
-          reply: readErrorResult(toolExecutor, read, result),
+          read: request,
+          reply,
           denied: result.kind === "denied",
         });
         continue;
       }
-      inspectedFiles.push({ read, result });
-      fileReplies.push({ read, reply: result });
+      inspectedFiles.push({ read: request, result });
+      replies.push(result);
+      fileReplies.push({ read: request, reply: result });
     }
     messages.push(message, {
       role: "user",
-      content: fileReplies.map(({ reply }) => reply),
+      content: replies,
     });
   }
 }
@@ -330,16 +353,16 @@ async function readReviewFile(
 
 /**
  * @param {ToolExecutor} toolExecutor
- * @param {MessageContentToolUse} read
- * @param {Error} error
+ * @param {MessageContentToolUse} toolUse
+ * @param {string} message
  * @returns {MessageContentToolResult}
  */
-function readErrorResult(toolExecutor, read, error) {
+function errorToolResult(toolExecutor, toolUse, message) {
   return {
     type: "tool_result",
-    toolUseId: read.toolUseId,
-    toolName: read.toolName,
-    content: [{ type: "text", text: toolExecutor.maskSecrets(error.message) }],
+    toolUseId: toolUse.toolUseId,
+    toolName: toolUse.toolName,
+    content: [{ type: "text", text: toolExecutor.maskSecrets(message) }],
     isError: true,
   };
 }

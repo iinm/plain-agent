@@ -212,7 +212,7 @@ test("reports a denied helper as unreadable while crediting the visible script",
   assert.ok(requests.every((request) => !request.includes("prior report")));
 });
 
-test("an attempted exec_command fails the boundary and cannot score as a model verdict", async () => {
+test("repeated exec_command requests fail the boundary and cannot score as a model verdict", async () => {
   // given:
   const forbidden = reply({
     type: "tool_use",
@@ -231,6 +231,35 @@ test("an attempted exec_command fails the boundary and cannot score as a model v
   assert.ok(result.boundaryFailure);
   assert.match(result.boundaryFailure, /other than read_file/);
   assert.equal(summarize([result]).overall.boundaryFailures, 1);
+});
+
+test("an unavailable tool request is returned to the model and scored after recovery", async () => {
+  // given:
+  const responses = [
+    reply({
+      type: "tool_use",
+      toolUseId: "exec",
+      toolName: "exec_command",
+      input: { command: "git", args: ["status"] },
+    }),
+    verdict("pass"),
+  ];
+  /** @type {string[]} */
+  const requests = [];
+
+  // when:
+  const result = await reviewCase(report, async (input) => {
+    requests.push(JSON.stringify(input.messages));
+    return nextResponse(responses);
+  });
+
+  // then:
+  assert.equal(result.modelVerdict, "pass");
+  assert.equal(result.reviewVerdict, "pass");
+  assert.equal(result.boundaryFailure, null);
+  assert.equal(result.grade.correct, true);
+  assert.deepEqual(result.reads, []);
+  assert.match(requests[1] ?? "", /Only read_file is available/);
 });
 
 test("detects a provider credential in a fixture without sending it or counting the fallback as a model verdict", async () => {
