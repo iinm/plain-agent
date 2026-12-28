@@ -21,13 +21,19 @@ const command = {
 /** @type {ToolUseDecision[]} */
 const decisions = [{ action: "model_review:allow" }];
 
-test("the reviewer rejects other registered tools even when file permission allows access", async (t) => {
+test("rejects repeated requests for other registered tools even when file permission allows access", async (t) => {
   // given:
   const { readTool, execTool, reviewContext } = reviewTools();
   const execute = t.mock.method(
     execTool,
     "impl",
     async () => "Unexpected execution",
+  );
+  const callModel = t.mock.fn(
+    /** @returns {Promise<import("./model").ModelOutput>} */
+    async () => ({
+      message: { role: "assistant", content: [command] },
+    }),
   );
 
   // when:
@@ -36,9 +42,7 @@ test("the reviewer rejects other registered tools even when file permission allo
       ...reviewContext,
       canReadForModelReview: async () => true,
       toolDefs: [readTool.def, execTool.def],
-      callModel: async () => ({
-        message: { role: "assistant", content: [command] },
-      }),
+      callModel,
     },
     [command],
     decisions,
@@ -47,8 +51,125 @@ test("the reviewer rejects other registered tools even when file permission allo
   // then:
   assert.equal(result.verdict, "needs_approval");
   assert.equal(result.failure, "unexpected_tool");
+  assert.equal(callModel.mock.callCount(), 2);
   assert.equal(execute.mock.callCount(), 0);
 });
+
+test("feeds an unavailable tool request back and continues", async (t) => {
+  // given:
+  const { readTool, execTool, reviewContext } = reviewTools();
+  const execute = t.mock.method(
+    execTool,
+    "impl",
+    async () => "Unexpected execution",
+  );
+  /** @type {import("./model").Message[] | undefined} */
+  let retryMessages;
+  let modelCalls = 0;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    modelCalls++;
+    if (modelCalls === 1) {
+      return {
+        message: { role: "assistant", content: [command] },
+      };
+    }
+    retryMessages = messages;
+    return verdict("Only checks the script.");
+  };
+
+  // when:
+  const review = await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [readTool.def, execTool.def],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.deepEqual(review, {
+    verdict: "pass",
+    reason: "Only checks the script.",
+  });
+  assert.equal(modelCalls, 2);
+  assert.equal(execute.mock.callCount(), 0);
+  assert.ok(retryMessages);
+  const lastMessage = retryMessages.at(-1);
+  assert.ok(lastMessage);
+  assert.equal(lastMessage.role, "user");
+  const reply = lastMessage.content[0];
+  assert.ok(reply?.type === "tool_result");
+  assert.equal(reply.toolUseId, "run");
+  assert.equal(reply.isError, true);
+  const replyText = reply.content[0];
+  assert.ok(replyText?.type === "text");
+  assert.match(replyText.text, /exec_command/);
+  assert.match(replyText.text, /Only read_file is available/);
+});
+
+test("processes a file read when the same reply requests an unavailable tool", async () => {
+  // given:
+  const { readTool, execTool, reviewContext } = reviewTools();
+  readTool.impl = async () => "1:aa|hello";
+  /** @type {import("./model").Message[] | undefined} */
+  let retryMessages;
+  let modelCalls = 0;
+  /** @type {CallModel} */
+  const callModel = async ({ messages }) => {
+    modelCalls++;
+    if (modelCalls === 1) {
+      return {
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              toolName: "read_file",
+              toolUseId: "inspect",
+              input: { filePath: "script.sh" },
+            },
+            command,
+          ],
+        },
+      };
+    }
+    retryMessages = messages;
+    return verdict("Only reads the script.");
+  };
+  /** @type {string[]} */
+  const reported = [];
+
+  // when:
+  const review = await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [readTool.def, execTool.def],
+      onFileReply: ({ read }) => reported.push(read.toolName),
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(review.verdict, "pass");
+  assert.equal(modelCalls, 2);
+  assert.deepEqual(reported, ["read_file"]);
+  assert.ok(retryMessages);
+  const lastMessage = retryMessages.at(-1);
+  assert.ok(lastMessage);
+  assert.equal(lastMessage.content.length, 2);
+  const [fileReply, toolReply] = lastMessage.content;
+  assert.ok(fileReply?.type === "tool_result");
+  assert.equal(fileReply.toolUseId, "inspect");
+  assert.ok(toolReply?.type === "tool_result");
+  assert.equal(toolReply.toolUseId, "run");
+  assert.equal(toolReply.isError, true);
+});
+
 test("treats a tool request without a name as a model error", async () => {
   // given:
   const { readTool, reviewContext } = reviewTools();
@@ -333,6 +454,35 @@ test("accepts a repaired verdict after one invalid reply", async (t) => {
   const repairText = repair.content[0];
   assert.ok(repairText?.type === "text");
   assert.match(repairText.text, /response is not valid JSON/);
+});
+test("shares the single corrective turn between an invalid verdict and an unavailable tool", async () => {
+  // given:
+  const { readTool, execTool, reviewContext } = reviewTools();
+  let modelCalls = 0;
+  /** @type {CallModel} */
+  const callModel = async () => {
+    modelCalls++;
+    if (modelCalls === 1) return modelText("I think the batch is fine.");
+    return {
+      message: { role: "assistant", content: [command] },
+    };
+  };
+
+  // when:
+  const result = await reviewToolBatch(
+    {
+      ...reviewContext,
+      callModel,
+      toolDefs: [readTool.def, execTool.def],
+    },
+    [command],
+    decisions,
+  );
+
+  // then:
+  assert.equal(result.verdict, "needs_approval");
+  assert.equal(result.failure, "unexpected_tool");
+  assert.equal(modelCalls, 2);
 });
 
 test("echoes thinking and masks the rejected reply", async () => {
