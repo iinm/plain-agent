@@ -63,9 +63,10 @@ and "reason" (a brief concrete explanation without sensitive values).`;
 /**
  * Assess a batch requested for model review. A failed read or an unavailable
  * tool request is returned to the reviewer so it can continue when the missing
- * content cannot change the verdict. Pause, timeout, secret-bearing reads,
- * unusable verdicts, repeated unavailable tool requests, and file changes
- * detected during re-verification require manual approval.
+ * content cannot change the verdict. Invalid verdicts and unavailable tool
+ * requests share one corrective turn; a repeated failure requires manual
+ * approval. Pause, timeout, secret-bearing reads, and file changes detected
+ * during re-verification also require manual approval.
  * @param {ReviewContext} context
  * @param {MessageContentToolUse[]} toolUses
  * @param {ToolUseDecision[]} decisions
