@@ -83,6 +83,9 @@ Options:
                             Relative HOST_PATH is resolved from the current working directory.
                             Relative CONTAINER_PATH is resolved from the working directory
                             inside the container.
+                            HOST_PATH accepts the token @git-common-dir, which resolves to the
+                            Git common directory shared by all worktrees of the repository
+                            that contains the current working directory.
 
   --mount-writable HOST_PATH[:CONTAINER_PATH]
                             Mount a host file or directory to a container path as writable.
@@ -90,6 +93,9 @@ Options:
                             Relative HOST_PATH is resolved from the current working directory.
                             Relative CONTAINER_PATH is resolved from the working directory
                             inside the container.
+                            HOST_PATH accepts the token @git-common-dir, which resolves to the
+                            Git common directory shared by all worktrees of the repository
+                            that contains the current working directory.
 
   --publish [HOST_ADDRESS:]HOST_PORT:CONTAINER_PORT
                             Publish container port(s) to the host.
@@ -531,56 +537,20 @@ main() {
     fi
 
     # mount options
-    local tilde_prefix="~/"
+    local mount
     if test "${#readonly_mounts[@]}" -gt 0; then
       for mount in "${readonly_mounts[@]}"; do
-        local host_path
-        local container_path
-        if [[ "$mount" = *:* ]]; then
-          IFS=':' read -r host_path container_path <<< "$mount"
-        else
-          host_path="$mount"
-          container_path=""
-        fi
-        local host_abs_path="$host_path"
-        if [[ "$host_abs_path" != /* ]]; then
-          if [[ "$host_abs_path" = *"$tilde_prefix"* ]]; then
-            host_abs_path="${host_abs_path%%"$tilde_prefix"*}$HOME/${host_abs_path#*"$tilde_prefix"}"
-          fi
-          host_abs_path=$(readlink -f "$host_abs_path")
-        fi
-        if test -z "$container_path"; then
-          container_path="$host_abs_path"
-        elif [[ "$container_path" != /* ]]; then
-          container_path="${container_workdir}/${container_path}"
-        fi
-        docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},readonly,consistency=delegated")
+        local resolved_mount
+        resolved_mount=$(build_bind_mount_spec "$mount" "$container_workdir" readonly) || return 1
+        docker_run_opts+=(--mount "$resolved_mount")
       done
     fi
 
     if test "${#writable_mounts[@]}" -gt 0; then
       for mount in "${writable_mounts[@]}"; do
-        local host_path
-        local container_path
-        if [[ "$mount" = *:* ]]; then
-          IFS=':' read -r host_path container_path <<< "$mount"
-        else
-          host_path="$mount"
-          container_path=""
-        fi
-        local host_abs_path="$host_path"
-        if [[ "$host_abs_path" != /* ]]; then
-          if [[ "$host_abs_path" = *"$tilde_prefix"* ]]; then
-            host_abs_path="${host_abs_path%%"$tilde_prefix"*}$HOME/${host_abs_path#*"$tilde_prefix"}"
-          fi
-          host_abs_path=$(readlink -f "$host_abs_path")
-        fi
-        if test -z "$container_path"; then
-          container_path="$host_abs_path"
-        elif [[ "$container_path" != /* ]]; then
-          container_path="${container_workdir}/${container_path}"
-        fi
-        docker_run_opts+=(--mount "type=bind,source=${host_abs_path},target=${container_path},consistency=delegated")
+        local resolved_mount
+        resolved_mount=$(build_bind_mount_spec "$mount" "$container_workdir" writable) || return 1
+        docker_run_opts+=(--mount "$resolved_mount")
       done
     fi
 
@@ -730,6 +700,81 @@ EOF
   run docker exec "${docker_exec_opts[@]}" "$container_name" \
     "$CONTAINER_SCRIPT_PATH" container_exec "$container_project_root" \
     "$container_workdir" "$host_user_id" "$host_group_id" "$@"
+}
+
+build_bind_mount_spec() {
+  local mount="$1" container_workdir="$2" access="$3"
+  case "$access" in
+    readonly | writable ) ;;
+    * )
+      echo "Error: Invalid mount access type: $access" >&4
+      return 1
+      ;;
+  esac
+
+  local host_path container_path
+  if [[ "$mount" = *:* ]]; then
+    IFS=':' read -r host_path container_path <<< "$mount"
+  else
+    host_path="$mount"
+    container_path=""
+  fi
+
+  local host_abs_path
+  if ! host_abs_path=$(resolve_host_path "$host_path"); then
+    return 1
+  fi
+
+  if test -z "$container_path"; then
+    container_path="$host_abs_path"
+  elif [[ "$container_path" != /* ]]; then
+    container_path="${container_workdir}/${container_path}"
+  fi
+
+  local mount_spec="type=bind,source=${host_abs_path},target=${container_path}"
+  if test "$access" = "readonly"; then
+    mount_spec+=",readonly"
+  fi
+  mount_spec+=",consistency=delegated"
+  printf '%s\n' "$mount_spec"
+}
+
+resolve_host_path() {
+  local path="$1"
+  case "$path" in
+    @git-common-dir )
+      local git_common_dir
+      if ! git_common_dir=$(git rev-parse --git-common-dir 2>&4); then
+        echo "Error: @git-common-dir requires a Git repository (cwd: $PWD)" >&4
+        return 1
+      fi
+      local resolved_common_dir
+      if ! resolved_common_dir=$(readlink -f "$git_common_dir"); then
+        echo "Error: Could not resolve Git common directory: $git_common_dir" >&4
+        return 1
+      fi
+      printf '%s\n' "$resolved_common_dir"
+      ;;
+    @* )
+      echo "Error: Unknown path token: $path (use ./ for a relative path starting with @)" >&4
+      return 1
+      ;;
+    * )
+      if [[ "$path" == /* ]]; then
+        printf '%s\n' "$path"
+        return 0
+      fi
+      if [[ "$path" = *"~/"* ]]; then
+        path="${path%%"~/"*}$HOME/${path#*"~/"}"
+      fi
+      local resolved_path
+      if ! resolved_path=$(readlink -f "$path"); then
+        echo "Error: Could not resolve host path: $path" >&4
+        return 1
+      fi
+      printf '%s\n' "$resolved_path"
+      ;;
+  esac
 }
 
 build_sandbox_image() {

@@ -18,6 +18,14 @@ on_exit() {
 
 trap 'on_exit' EXIT
 
+init_git_repo() {
+  local repo="$1"
+  mkdir -p "$repo"
+  git -C "$repo" init -q
+  git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
+    commit -q --allow-empty -m init
+}
+
 
 echo "case: preset base image follows the example kept up to date by Dependabot"
 actual=$(plain-sandbox print_preset_dockerfile | grep FROM | awk '{ print $2 }')
@@ -186,6 +194,7 @@ out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --env-file .env
 # then:
 grep -qE "DRY_RUN: docker run .+ --env-file .env" <<< "$out"
 
+
 echo "case: --env option passes environment variables to docker run"
 # when:
 out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --env FOO=bar true)
@@ -265,6 +274,92 @@ mkdir -p "$spaced_dir"
 out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --mount-readonly "$spaced_dir:/mnt/spaced" true)
 # then:
 grep -Fq -- " --mount type=bind,source=${spaced_dir},target=/mnt/spaced,readonly,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option resolves @git-common-dir in the main worktree"
+# given:
+repo="$(cd "$temp_dir" && pwd -P)/repo"
+init_git_repo "$repo"
+# when:
+out=$(cd "$repo" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" \
+  --mount-readonly @git-common-dir true)
+# then:
+grep -Fq -- " --mount type=bind,source=${repo}/.git,target=${repo}/.git,readonly,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option resolves @git-common-dir from a subdirectory"
+# given:
+subdir_repo="$(cd "$temp_dir" && pwd -P)/subdir-repo"
+init_git_repo "$subdir_repo"
+mkdir -p "$subdir_repo/sub"
+# when:
+out=$(cd "$subdir_repo/sub" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" \
+  --mount-readonly @git-common-dir true)
+# then:
+grep -Fq -- " --mount type=bind,source=${subdir_repo}/.git,target=${subdir_repo}/.git,readonly,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option resolves @git-common-dir in a linked worktree"
+# given:
+repo="$(cd "$temp_dir" && pwd -P)/linked-repo"
+init_git_repo "$repo"
+worktree="$(cd "$temp_dir" && pwd -P)/worktree"
+git -C "$repo" worktree add -q --detach "$worktree"
+# when:
+out=$(cd "$worktree" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" \
+  --mount-writable @git-common-dir true)
+# then:
+grep -Fq -- " --mount type=bind,source=${repo}/.git,target=${repo}/.git,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option resolves @git-common-dir with explicit container path"
+# given:
+container_repo="$(cd "$temp_dir" && pwd -P)/container-repo"
+init_git_repo "$container_repo"
+# when:
+out=$(cd "$container_repo" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" \
+  --mount-readonly @git-common-dir:/mnt/git true)
+# then:
+grep -Fq -- " --mount type=bind,source=${container_repo}/.git,target=/mnt/git,readonly,consistency=delegated" <<< "$out"
+
+
+echo "case: --mount-* option rejects an unknown path token"
+# when:
+status=0
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" \
+  --mount-readonly @no-such-token true 2>&1) || status=$?
+# then:
+test "$status" -ne 0
+grep -Fq "Error: Unknown path token: @no-such-token" <<< "$out"
+[[ "$out" != *"DRY_RUN: docker run"* ]]
+
+
+echo "case: --mount-* option rejects an unresolvable host path"
+# given:
+unresolvable="no-such-dir/sub"
+# when:
+status=0
+out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" \
+  --mount-readonly "$unresolvable" true 2>&1) || status=$?
+# then:
+test "$status" -ne 0
+grep -Fq "Error: Could not resolve host path: $unresolvable" <<< "$out"
+[[ "$out" != *"DRY_RUN: docker run"* ]]
+
+
+echo "case: --mount-* option rejects @git-common-dir outside a Git repository"
+# given:
+non_repo="$temp_dir/non-repo"
+mkdir -p "$non_repo"
+# when:
+status=0
+out=$(cd "$non_repo" && LC_ALL=C plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" \
+  --mount-readonly @git-common-dir true 2>&1) || status=$?
+# then:
+test "$status" -ne 0
+grep -Fq "Error: @git-common-dir requires a Git repository" <<< "$out"
+grep -Fq "fatal: not a git repository" <<< "$out"
+[[ "$out" != *"DRY_RUN: docker run"* ]]
 
 
 echo "case: --publish option publish port to host"
