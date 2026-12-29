@@ -10,14 +10,9 @@ options=(
   --volume-each node_modules
   # --volume plain-sandbox--global--home-cache-yarn:/home/node/.cache/yarn
   --mount-readonly ~/.gitconfig:/home/node/.gitconfig
+  # Support Git commands in linked worktrees
+  --mount-writable @git-common-dir
   --allow-write
 )
-
-# Mount main worktree
-git_root=$(git rev-parse --show-toplevel)
-if test -f "$git_root/.git"; then
-  main_worktree_path=$(sed -E 's,^gitdir: (.+)/.git/.+,\1,' < "$git_root/.git")
-  options+=("--mount-writable" "$main_worktree_path:$main_worktree_path")
-fi
 
 plain-sandbox "${options[@]}" "$@"
