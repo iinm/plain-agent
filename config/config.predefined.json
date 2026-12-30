@@ -832,6 +832,29 @@
         "toolName": "exec_command",
         "input": {
           "command": "gh",
+          "args": { "$some": { "$regex": "^(--repo=|-R=?)[^/]+(/[^/]+){2}" } }
+        },
+        "action": "deny",
+        "reason": "Pass only OWNER/REPO to -R/--repo; gh must target the default host (github.com)"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "gh",
+          "args": {
+            "$and": [
+              { "$some": { "$regex": "^(-R|--repo)$" } },
+              { "$some": { "$regex": "^[^/]+(/[^/]+){2}/?$" } }
+            ]
+          }
+        },
+        "action": "deny",
+        "reason": "Pass only OWNER/REPO to -R/--repo; gh must target the default host (github.com)"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "gh",
           "args": ["pr", { "$regex": "^(list|view|diff)$" }]
         },
         "action": "allow"
@@ -874,6 +897,15 @@
         },
         "action": "deny",
         "reason": "--method must be specified right after 'api'"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "gh",
+          "args": ["api", "--method", "GET", { "$regex": "(\\.\\.|%2[eE])" }]
+        },
+        "action": "deny",
+        "reason": "Omit '..' from the gh api endpoint; it can resolve to another API path"
       },
       {
         "toolName": "exec_command",
@@ -1783,6 +1815,104 @@
           }
         },
         "expectedAction": null
+      },
+      {
+        "desc": "gh pr view with -R host/owner/repo should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "-R", "github.example.com/owner/repo"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh pr view with --repo=host/owner/repo should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "--repo=github.example.com/owner/repo"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh pr view with -Rhost/owner/repo should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "-Rgithub.example.com/owner/repo"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh pr view with --repo host/owner/repo should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "--repo", "github.example.com/owner/repo/"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh pr view with -R owner/repo should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "-R", "owner/repo"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh api GET with .. path segment should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": [
+              "api",
+              "--method",
+              "GET",
+              "repos/owner/repo/pulls/123/../../users"
+            ]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh api GET with percent-encoded .. should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": [
+              "api",
+              "--method",
+              "GET",
+              "repos/owner/repo/pulls/123/%2e%2e/%2e%2e/users"
+            ]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh api GET with .. as an endpoint segment should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["api", "--method", "GET", "repos/owner/repo/pulls/.."]
+          }
+        },
+        "expectedAction": "deny"
       },
       {
         "desc": "bash -c without shell features should be denied",
