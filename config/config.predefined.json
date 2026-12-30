@@ -804,7 +804,7 @@
               ["volume", { "$regex": "^(ls|inspect)$" }],
               ["network", { "$regex": "^(ls|inspect)$" }],
               ["system", "df"],
-              ["compose", { "$regex": "^(ps|logs|config|images|ls)$" }]
+              ["compose", { "$regex": "^(ps|logs|images|ls)$" }]
             ]
           }
         },
@@ -1646,6 +1646,14 @@
           "input": { "command": "docker", "args": ["compose", "ps"] }
         },
         "expectedAction": "allow"
+      },
+      {
+        "desc": "docker compose config should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "docker", "args": ["compose", "config"] }
+        },
+        "expectedAction": null
       },
       {
         "desc": "tmux list-sessions should be allowed",
