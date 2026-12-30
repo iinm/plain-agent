@@ -3,10 +3,7 @@ coverage/
 tmp/
 
 .plain-agent/*
-!.plain-agent/config.sandbox.json
 !.plain-agent/config.github-actions.json
-!.plain-agent/setup.sh
-!.plain-agent/sandbox/
 !.plain-agent/prompts/
 
 mise.local.toml

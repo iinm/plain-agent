@@ -254,6 +254,75 @@ describe("mergeAppConfig", () => {
       timeoutMs: 5,
     });
   });
+  it("merges execCommand env with later keys taking precedence", () => {
+    // given:
+    const first = mergeAppConfig(
+      {},
+      {
+        tools: {
+          execCommand: {
+            env: { GIT_PAGER: "cat", GIT_CONFIG_COUNT: "1" },
+          },
+        },
+      },
+      "a.json",
+    );
+
+    // when:
+    const merged = mergeAppConfig(
+      first,
+      {
+        tools: {
+          execCommand: {
+            env: { GIT_PAGER: "less", USER_VAR: "x" },
+          },
+        },
+      },
+      "b.json",
+    );
+
+    // then:
+    assert.deepEqual(merged.tools?.execCommand?.env, {
+      GIT_PAGER: "less",
+      GIT_CONFIG_COUNT: "1",
+      USER_VAR: "x",
+    });
+  });
+
+  it("keeps execCommand env when a later file sets only secrets", () => {
+    // given:
+    const first = mergeAppConfig(
+      {},
+      {
+        tools: {
+          execCommand: {
+            env: { GIT_PAGER: "cat" },
+            secrets: { GH_TOKEN: "a" },
+          },
+        },
+      },
+      "a.json",
+    );
+
+    // when:
+    const merged = mergeAppConfig(
+      first,
+      {
+        tools: {
+          execCommand: {
+            secrets: { GH_TOKEN: "b" },
+          },
+        },
+      },
+      "b.json",
+    );
+
+    // then:
+    assert.deepEqual(merged.tools?.execCommand, {
+      env: { GIT_PAGER: "cat" },
+      secrets: { GH_TOKEN: "b" },
+    });
+  });
 
   it("lets the later file override mcpServers with the same key", () => {
     // given:

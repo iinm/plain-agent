@@ -209,12 +209,10 @@ export function mergeAppConfig(merged, config, source) {
             ...config.tools.tmux,
           }
         : merged.tools?.tmux,
-      execCommand: config.tools?.execCommand
-        ? {
-            ...(merged.tools?.execCommand ?? {}),
-            ...config.tools.execCommand,
-          }
-        : merged.tools?.execCommand,
+      execCommand: mergeExecCommandConfig(
+        merged.tools?.execCommand,
+        config.tools?.execCommand,
+      ),
     },
     mcpServers: {
       ...(merged.mcpServers ?? {}),
@@ -253,6 +251,23 @@ export async function loadConfigFile(filePath, skipTrustCheck = false) {
       cause: error,
     });
   }
+}
+
+/**
+ * Merge `tools.execCommand` settings from two config files. Later files
+ * override earlier files, including individual `env` entries.
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} merged
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} config
+ * @returns {NonNullable<AppConfig["tools"]>["execCommand"]}
+ */
+function mergeExecCommandConfig(merged, config) {
+  if (!config) return merged;
+  const env = { ...merged?.env, ...config.env };
+  return {
+    ...merged,
+    ...config,
+    ...(Object.keys(env).length ? { env } : {}),
+  };
 }
 
 /** @param {ModelCatalog} merged @param {ModelCatalog} config */

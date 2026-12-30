@@ -715,6 +715,8 @@ Files are loaded in the following order. Settings in later files override earlie
     "execCommand": {
       // Additional environment variables passed to executed commands.
       // By default, PWD, PATH, HOME, LANG are passed.
+      // Env entries are merged across config files; entries from later files
+      // override entries with the same key from earlier files.
       "env": {
         "MY_VAR": "my-value"
       },

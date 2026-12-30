@@ -209,17 +209,24 @@ grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--bin,target=/.+/
 
 
 echo "case: --volume-each option creates and mounts volume"
+# given:
+fixture_dir="$temp_dir/monorepo"
+mkdir -p "$fixture_dir/packages/app"
+printf '{}\n' > "$fixture_dir/package.json"
+printf '{}\n' > "$fixture_dir/packages/app/package.json"
 # when:
-out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --volume-each package.json:node_modules true)
+out=$(cd "$fixture_dir" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" --volume-each package.json:node_modules true)
 # then:
-grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--examples-nodejs-monorepo-node_modules,target=/.+/nodejs-monorepo/node_modules,consistency=delegated" <<< "$out"
+grep -qE " --mount type=volume,source=plain-sandbox--monorepo-.+--node_modules,target=/.+/monorepo/node_modules,consistency=delegated" <<< "$out"
+grep -qE " --mount type=volume,source=plain-sandbox--monorepo-.+--packages-app-node_modules,target=/.+/monorepo/packages/app/node_modules,consistency=delegated" <<< "$out"
 
 
 echo "case: --volume-each option creates and mounts volume (omit manifest)"
 # when:
-out=$(plain-sandbox --dry-run --dockerfile "$minimal_dockerfile" --volume-each node_modules true)
+out=$(cd "$fixture_dir" && plain-sandbox --dry-run --dockerfile "$SCRIPT_DIR/$minimal_dockerfile" --volume-each node_modules true)
 # then:
-grep -qE " --mount type=volume,source=plain-sandbox--sandbox-.+--examples-nodejs-monorepo-node_modules,target=/.+/nodejs-monorepo/node_modules,consistency=delegated" <<< "$out"
+grep -qE " --mount type=volume,source=plain-sandbox--monorepo-.+--node_modules,target=/.+/monorepo/node_modules,consistency=delegated" <<< "$out"
+grep -qE " --mount type=volume,source=plain-sandbox--monorepo-.+--packages-app-node_modules,target=/.+/monorepo/packages/app/node_modules,consistency=delegated" <<< "$out"
 
 
 echo "case: --mount-* option mounts host path with explicit container path"
