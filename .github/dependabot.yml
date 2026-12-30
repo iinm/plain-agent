@@ -35,7 +35,6 @@ updates:
   - package-ecosystem: docker
     directories:
       - /sandbox/examples/minimal
-      - /sandbox/examples/nodejs-monorepo
       - /sandbox-templates/dind-egress-proxy/gateway
       - /sandbox-templates/dind-egress-proxy/sandbox
     patterns:
