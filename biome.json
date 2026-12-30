@@ -15,8 +15,7 @@
       "*.json",
       "config/**",
       ".config/config.predefined.json",
-      ".plain-agent/config.json",
-      ".plain-agent/config.sandbox.json"
+      ".plain-agent/config.json"
     ],
     "ignoreUnknown": false
   },
