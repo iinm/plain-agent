@@ -66,6 +66,31 @@ describe("matchValue", () => {
       pattern: { bar: "foo" },
       expected: false,
     },
+    {
+      desc: "string and null pattern",
+      value: "foo",
+      pattern: null,
+      expected: false,
+    },
+    {
+      desc: "object and null pattern",
+      value: { foo: "bar" },
+      pattern: null,
+      expected: false,
+    },
+    {
+      desc: "array element and null pattern",
+      value: ["foo"],
+      pattern: [null],
+      expected: false,
+    },
+    {
+      desc: "object value and null pattern",
+      value: { foo: "bar" },
+      /** @type {Record<string, null>} */
+      pattern: { foo: null },
+      expected: false,
+    },
   ];
 
   for (const { desc, value, pattern, expected } of testCases) {

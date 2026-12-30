@@ -1,4 +1,5 @@
 export type ValuePattern =
+  | null
   | string
   | RegExp
   | ((value: unknown) => boolean)
