@@ -254,7 +254,7 @@ describe("mergeAppConfig", () => {
       timeoutMs: 5,
     });
   });
-  it("merges execCommand env with earlier keys taking precedence", () => {
+  it("merges execCommand env with later keys taking precedence", () => {
     // given:
     const first = mergeAppConfig(
       {},
@@ -283,7 +283,7 @@ describe("mergeAppConfig", () => {
 
     // then:
     assert.deepEqual(merged.tools?.execCommand?.env, {
-      GIT_PAGER: "cat",
+      GIT_PAGER: "less",
       GIT_CONFIG_COUNT: "1",
       USER_VAR: "x",
     });

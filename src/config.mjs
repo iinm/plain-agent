@@ -237,24 +237,6 @@ export function mergeAppConfig(merged, config, source) {
 }
 
 /**
- * Merge `tools.execCommand` settings from two config files. Later files
- * override other keys, but env entries from earlier files win so predefined
- * safety variables cannot be replaced by another config file.
- * @param {NonNullable<AppConfig["tools"]>["execCommand"]} merged
- * @param {NonNullable<AppConfig["tools"]>["execCommand"]} config
- * @returns {NonNullable<AppConfig["tools"]>["execCommand"]}
- */
-function mergeExecCommandConfig(merged, config) {
-  if (!config) return merged;
-  const env = { ...config.env, ...merged?.env };
-  return {
-    ...merged,
-    ...config,
-    ...(Object.keys(env).length ? { env } : {}),
-  };
-}
-
-/**
  * @param {string} filePath
  * @param {boolean} [skipTrustCheck=false]
  * @returns {Promise<AppConfig>}
@@ -269,6 +251,23 @@ export async function loadConfigFile(filePath, skipTrustCheck = false) {
       cause: error,
     });
   }
+}
+
+/**
+ * Merge `tools.execCommand` settings from two config files. Later files
+ * override earlier files, including individual `env` entries.
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} merged
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} config
+ * @returns {NonNullable<AppConfig["tools"]>["execCommand"]}
+ */
+function mergeExecCommandConfig(merged, config) {
+  if (!config) return merged;
+  const env = { ...merged?.env, ...config.env };
+  return {
+    ...merged,
+    ...config,
+    ...(Object.keys(env).length ? { env } : {}),
+  };
 }
 
 /** @param {ModelCatalog} merged @param {ModelCatalog} config */

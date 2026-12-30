@@ -272,17 +272,17 @@
             ]
           }
         },
-        "action": "ask",
-        "reason": "--ext-diff, --filters, --textconv, --open-files-in-pager can run external programs"
+        "action": "deny",
+        "reason": "Omit --ext-diff, --filters, --textconv, and --open-files-in-pager; these options run external programs"
       },
       {
         "toolName": "exec_command",
         "input": {
           "command": "git",
-          "args": { "$some": { "$regex": "^--output(=|$)" } }
+          "args": { "$some": "--submodule=diff" }
         },
-        "action": "ask",
-        "reason": "--output writes to a file"
+        "action": "deny",
+        "reason": "Omit --submodule=diff; submodule diffs run textconv and external diff commands without honoring --no-textconv/--no-ext-diff"
       },
       {
         "toolName": "exec_command",
@@ -300,7 +300,7 @@
             ]
           }
         },
-        "action": "ask",
+        "action": "deny",
         "reason": "Add --no-textconv and --no-ext-diff to run git diff without executing configured diff commands"
       },
       {
@@ -318,8 +318,8 @@
             ]
           }
         },
-        "action": "ask",
-        "reason": "Add --no-textconv to run this command without executing configured textconv commands"
+        "action": "deny",
+        "reason": "Add --no-textconv to run git log/show/whatchanged/blame without executing configured textconv commands"
       },
       {
         "toolName": "exec_command",
@@ -329,7 +329,7 @@
             "-C",
             { "$regex": "^[^-]" },
             {
-              "$regex": "^(status|diff|log|show|blame|grep|rev-parse|rev-list|ls-files|ls-tree|cat-file|describe|shortlog|name-rev|merge-base|cherry|check-ignore|check-attr|check-mailmap|check-ref-format|for-each-ref|show-ref|show-branch|whatchanged|range-diff|diff-tree|diff-files|diff-index|verify-commit|verify-tag|count-objects|var|version)$"
+              "$regex": "^(status|diff|log|show|blame|grep|rev-parse|rev-list|ls-files|ls-tree|cat-file|describe|shortlog|name-rev|merge-base|cherry|check-ignore|check-attr|check-mailmap|check-ref-format|for-each-ref|show-ref|show-branch|whatchanged|diff-tree|diff-files|diff-index|verify-commit|verify-tag|count-objects|var|version)$"
             }
           ]
         },
@@ -1247,7 +1247,7 @@
         "expectedAction": "deny"
       },
       {
-        "desc": "git diff with --ext-diff should require approval",
+        "desc": "git diff with --ext-diff should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1255,10 +1255,10 @@
             "args": ["-C", ".", "diff", "--stat", "--ext-diff"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git diff without --no-textconv should require approval",
+        "desc": "git diff without --no-textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1266,10 +1266,10 @@
             "args": ["-C", ".", "diff", "--no-ext-diff"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git diff without --no-ext-diff should require approval",
+        "desc": "git diff without --no-ext-diff should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1277,7 +1277,7 @@
             "args": ["-C", ".", "diff", "--no-textconv"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
         "desc": "git diff with --no-textconv and --no-ext-diff should be allowed",
@@ -1291,7 +1291,7 @@
         "expectedAction": "allow"
       },
       {
-        "desc": "git log without --no-textconv should require approval",
+        "desc": "git log without --no-textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1299,7 +1299,7 @@
             "args": ["-C", ".", "log", "-p"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
         "desc": "git log with --no-textconv should be allowed",
@@ -1313,7 +1313,7 @@
         "expectedAction": "allow"
       },
       {
-        "desc": "git show without --no-textconv should require approval",
+        "desc": "git show without --no-textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1321,10 +1321,10 @@
             "args": ["-C", ".", "show", "HEAD"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git whatchanged without --no-textconv should require approval",
+        "desc": "git whatchanged without --no-textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1332,10 +1332,10 @@
             "args": ["-C", ".", "whatchanged", "-p"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git blame without --no-textconv should require approval",
+        "desc": "git blame without --no-textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1343,7 +1343,7 @@
             "args": ["-C", ".", "blame", "a.txt"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
         "desc": "git blame with --no-textconv should be allowed",
@@ -1357,18 +1357,120 @@
         "expectedAction": "allow"
       },
       {
-        "desc": "git diff with --output should require approval",
+        "desc": "git diff with --submodule=diff should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
             "command": "git",
-            "args": ["-C", ".", "diff", "--output=out.txt"]
+            "args": [
+              "-C",
+              ".",
+              "diff",
+              "--no-textconv",
+              "--no-ext-diff",
+              "--submodule=diff"
+            ]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git grep with --open-files-in-pager should require approval",
+        "desc": "git log with --submodule=diff should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": [
+              "-C",
+              ".",
+              "log",
+              "-p",
+              "--no-textconv",
+              "--submodule=diff"
+            ]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "git log --oneline without --no-textconv should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "log", "--oneline"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "git show with --no-textconv should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "show", "--no-textconv", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git whatchanged with --no-textconv should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "whatchanged", "-p", "--no-textconv"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git diff-tree should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff-tree", "-p", "HEAD~1", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git diff-files should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff-files", "-p"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git diff-index should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff-index", "-p", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git range-diff should fall through to defaultAction",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "range-diff", "HEAD~1", "HEAD"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git grep with --open-files-in-pager should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1376,10 +1478,10 @@
             "args": ["-C", ".", "grep", "--open-files-in-pager=sh", "foo"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git grep with -O should require approval",
+        "desc": "git grep with -O should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1387,10 +1489,10 @@
             "args": ["-C", ".", "grep", "-O", "foo"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git grep with an abbreviated --open-files-in-pager should require approval",
+        "desc": "git grep with an abbreviated --open-files-in-pager should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1398,10 +1500,10 @@
             "args": ["-C", ".", "grep", "--op=echo", "foo"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git grep with an abbreviated --textconv should require approval",
+        "desc": "git grep with an abbreviated --textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1409,10 +1511,10 @@
             "args": ["-C", ".", "grep", "--textc", "foo"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git cat-file with --filters should require approval",
+        "desc": "git cat-file with --filters should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1420,10 +1522,10 @@
             "args": ["-C", ".", "cat-file", "--filters", "HEAD:README.md"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git cat-file with an abbreviated --filters should require approval",
+        "desc": "git cat-file with an abbreviated --filters should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1431,10 +1533,10 @@
             "args": ["-C", ".", "cat-file", "--filt", "HEAD:README.md"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "git cat-file with an abbreviated --textconv should require approval",
+        "desc": "git cat-file with an abbreviated --textconv should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -1442,7 +1544,7 @@
             "args": ["-C", ".", "cat-file", "--t", "HEAD:README.md"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
         "desc": "git status should be allowed",
@@ -2174,7 +2276,7 @@
     "execCommand": {
       "env": {
         "GIT_PAGER": "cat",
-        "GIT_CONFIG_COUNT": "4",
+        "GIT_CONFIG_COUNT": "5",
         "GIT_CONFIG_KEY_0": "core.fsmonitor",
         "GIT_CONFIG_VALUE_0": "false",
         "GIT_CONFIG_KEY_1": "core.hooksPath",
@@ -2182,7 +2284,9 @@
         "GIT_CONFIG_KEY_2": "core.askPass",
         "GIT_CONFIG_VALUE_2": "",
         "GIT_CONFIG_KEY_3": "gpg.program",
-        "GIT_CONFIG_VALUE_3": "false"
+        "GIT_CONFIG_VALUE_3": "gpg",
+        "GIT_CONFIG_KEY_4": "diff.submodule",
+        "GIT_CONFIG_VALUE_4": "short"
       }
     }
   },
