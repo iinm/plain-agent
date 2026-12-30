@@ -209,12 +209,10 @@ export function mergeAppConfig(merged, config, source) {
             ...config.tools.tmux,
           }
         : merged.tools?.tmux,
-      execCommand: config.tools?.execCommand
-        ? {
-            ...(merged.tools?.execCommand ?? {}),
-            ...config.tools.execCommand,
-          }
-        : merged.tools?.execCommand,
+      execCommand: mergeExecCommandConfig(
+        merged.tools?.execCommand,
+        config.tools?.execCommand,
+      ),
     },
     mcpServers: {
       ...(merged.mcpServers ?? {}),
@@ -235,6 +233,24 @@ export function mergeAppConfig(merged, config, source) {
       ...(merged.claudeCodePlugins ?? []),
       ...(config.claudeCodePlugins ?? []),
     ],
+  };
+}
+
+/**
+ * Merge `tools.execCommand` settings from two config files. Later files
+ * override other keys, but env entries from earlier files win so predefined
+ * safety variables cannot be replaced by another config file.
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} merged
+ * @param {NonNullable<AppConfig["tools"]>["execCommand"]} config
+ * @returns {NonNullable<AppConfig["tools"]>["execCommand"]}
+ */
+function mergeExecCommandConfig(merged, config) {
+  if (!config) return merged;
+  const env = { ...config.env, ...merged?.env };
+  return {
+    ...merged,
+    ...config,
+    ...(Object.keys(env).length ? { env } : {}),
   };
 }
 

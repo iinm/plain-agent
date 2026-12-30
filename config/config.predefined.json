@@ -288,6 +288,43 @@
         "toolName": "exec_command",
         "input": {
           "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "diff"],
+              {
+                "$or": [
+                  { "$every": { "$not": "--no-textconv" } },
+                  { "$every": { "$not": "--no-ext-diff" } }
+                ]
+              }
+            ]
+          }
+        },
+        "action": "ask",
+        "reason": "Add --no-textconv and --no-ext-diff to run git diff without executing configured diff commands"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              [
+                "-C",
+                { "$regex": "^[^-]" },
+                { "$regex": "^(log|show|whatchanged|blame)$" }
+              ],
+              { "$every": { "$not": "--no-textconv" } }
+            ]
+          }
+        },
+        "action": "ask",
+        "reason": "Add --no-textconv to run this command without executing configured textconv commands"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
           "args": [
             "-C",
             { "$regex": "^[^-]" },
@@ -1221,12 +1258,100 @@
         "expectedAction": "ask"
       },
       {
-        "desc": "git diff with --no-ext-diff should be allowed",
+        "desc": "git diff without --no-textconv should require approval",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
             "command": "git",
             "args": ["-C", ".", "diff", "--no-ext-diff"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git diff without --no-ext-diff should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff", "--no-textconv"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git diff with --no-textconv and --no-ext-diff should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff", "--no-textconv", "--no-ext-diff"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git log without --no-textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "log", "-p"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git log with --no-textconv should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "log", "-p", "--no-textconv"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git show without --no-textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "show", "HEAD"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git whatchanged without --no-textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "whatchanged", "-p"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git blame without --no-textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "blame", "a.txt"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git blame with --no-textconv should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "blame", "--no-textconv", "a.txt"]
           }
         },
         "expectedAction": "allow"
@@ -2044,6 +2169,22 @@
         "expectedAction": null
       }
     ]
+  },
+  "tools": {
+    "execCommand": {
+      "env": {
+        "GIT_PAGER": "cat",
+        "GIT_CONFIG_COUNT": "4",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_VALUE_1": "/dev/null",
+        "GIT_CONFIG_KEY_2": "core.askPass",
+        "GIT_CONFIG_VALUE_2": "",
+        "GIT_CONFIG_KEY_3": "gpg.program",
+        "GIT_CONFIG_VALUE_3": "false"
+      }
+    }
   },
   "platforms": [
     {
