@@ -8,6 +8,10 @@
  * @returns {boolean}
  */
 export function matchValue(value, pattern) {
+  if (pattern === null) {
+    return false;
+  }
+
   if (typeof pattern === "string") {
     return typeof value === "string" && value === pattern;
   }

@@ -79,7 +79,7 @@ Models are identified by `name+variant` (e.g., `claude-sonnet-X-Y+thinking-high`
 
 ### Auto-Approval
 
-Configure what the agent can do automatically using a small DSL with regex matching.
+Configure what the agent can do automatically using a small DSL with regex matching. See [Pattern DSL](docs/auto-approval.md) for available patterns and operators.
 
 **Note**: Commands are executed without a shell. Shell operators are not interpreted unless the agent explicitly uses `bash -c`. This makes each argument a discrete token that can be validated individually.
 
@@ -91,20 +91,30 @@ Configure what the agent can do automatically using a small DSL with regex match
 
     // Patterns are evaluated top-to-bottom; first match wins
     "patterns": [
-      // fd example:
-      // Ask for approval when risky flag like --exec is present
+      // fd example: allow only known-safe options; anything else falls through to defaultAction
+      // (the predefined config has the full rule)
       {
         "toolName": "exec_command",
         "input": {
           "command": "fd",
-          "args": { "$has": { "$regex": "^(--unrestricted|--no-ignore|--exec|--exec-batch|--follow|-[^-]*[uIxXL])" } }
+          "args": {
+            "$every": {
+              "$or": [
+                { "$regex": "^[^-]" },
+                "-H", "-s", "-i", "-g", "-F", "-a", "-l", "-p",
+                "-d", "-E", "-t", "-e", "-S", "-o", "-c", "-j",
+                "-q", "-0", "-h", "-V",
+                "--hidden", "--no-hidden", "--case-sensitive",
+                "--ignore-case", "--fixed-strings", "--absolute-path",
+                "--list-details", "--full-path", "--quiet", "--help",
+                "--version", "--regex", "--prune", "--show-errors",
+                "--one-file-system", "--strip-cwd-prefix", "--print0",
+                "--no-require-git",
+                { "$regex": "^--(glob|max-depth|min-depth|exact-depth|exclude|type|extension|size|owner|color|threads|max-results|changed-within|changed-before|format|base-directory|search-path|path-separator|ignore-file|hyperlink)(=|$)" }
+              ]
+            }
+          }
         },
-        "action": "ask"
-      },
-      // Allow all other fd calls
-      {
-        "toolName": "exec_command",
-        "input": { "command": "fd" },
         "action": "allow"
       },
     ],

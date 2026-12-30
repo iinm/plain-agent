@@ -30,24 +30,158 @@
         "input": {
           "command": "fd",
           "args": {
-            "$has": {
-              "$regex": "^(--unrestricted|--no-ignore|--exec|--exec-batch|--follow|-[^-]*[uIxXL])"
+            "$every": {
+              "$or": [
+                { "$regex": "^[^-]" },
+                "-H",
+                "-s",
+                "-i",
+                "-g",
+                "-F",
+                "-a",
+                "-l",
+                "-p",
+                "-d",
+                "-E",
+                "-t",
+                "-e",
+                "-S",
+                "-o",
+                "-c",
+                "-j",
+                "-q",
+                "-0",
+                "-h",
+                "-V",
+                "--hidden",
+                "--no-hidden",
+                "--case-sensitive",
+                "--ignore-case",
+                "--fixed-strings",
+                "--absolute-path",
+                "--list-details",
+                "--full-path",
+                "--quiet",
+                "--help",
+                "--version",
+                "--regex",
+                "--prune",
+                "--show-errors",
+                "--one-file-system",
+                "--strip-cwd-prefix",
+                "--print0",
+                "--no-require-git",
+                {
+                  "$regex": "^--(glob|max-depth|min-depth|exact-depth|exclude|type|extension|size|owner|color|threads|max-results|changed-within|changed-before|format|base-directory|search-path|path-separator|ignore-file|hyperlink)(=|$)"
+                }
+              ]
             }
           }
         },
-        "action": "ask"
+        "action": "allow"
       },
       {
         "toolName": "exec_command",
         "input": {
           "command": "rg",
           "args": {
-            "$has": {
-              "$regex": "^(--unrestricted|--no-ignore|--follow|--pre($|=)|-[^-]*[uL])"
+            "$every": {
+              "$or": [
+                { "$regex": "^[^-]" },
+                "-n",
+                "-N",
+                "-i",
+                "-s",
+                "-S",
+                "-F",
+                "-w",
+                "-x",
+                "-v",
+                "-o",
+                "-c",
+                "-l",
+                "-H",
+                "-I",
+                "-b",
+                "-U",
+                "-a",
+                "-z",
+                "-q",
+                "-p",
+                "-h",
+                "-V",
+                "-e",
+                "-f",
+                "-g",
+                "-t",
+                "-T",
+                "-m",
+                "-A",
+                "-B",
+                "-C",
+                "-d",
+                "-M",
+                "-j",
+                "-r",
+                "-E",
+                "--line-number",
+                "--no-line-number",
+                "--case-sensitive",
+                "--smart-case",
+                "--ignore-case",
+                "--fixed-strings",
+                "--word-regexp",
+                "--line-regexp",
+                "--invert-match",
+                "--only-matching",
+                "--count",
+                "--count-matches",
+                "--files-with-matches",
+                "--files-without-match",
+                "--with-filename",
+                "--no-filename",
+                "--column",
+                "--multiline",
+                "--multiline-dotall",
+                "--text",
+                "--search-zip",
+                "--hidden",
+                "--no-heading",
+                "--heading",
+                "--json",
+                "--files",
+                "--type-list",
+                "--stats",
+                "--quiet",
+                "--pretty",
+                "--vimgrep",
+                "--trim",
+                "--passthru",
+                "--help",
+                "--version",
+                "--byte-offset",
+                "--no-messages",
+                "--crlf",
+                "--null-data",
+                "--pcre2",
+                "--no-config",
+                {
+                  "$regex": "^--(regexp|file|glob|iglob|type|type-not|type-add|type-clear|max-count|after-context|before-context|context|max-depth|max-filesize|max-columns|threads|replace|encoding|color|colors|sort|sortr|engine|path-separator|context-separator|field-context-separator|field-match-separator)(=|$)"
+                }
+              ]
             }
           }
         },
-        "action": "ask"
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": { "$regex": "^(fd|rg)$" },
+          "args": { "$some": { "$regex": "^-[^-].+" } }
+        },
+        "action": "deny",
+        "reason": "Combined short options and attached short option values are not allowed; write each option and value separately, or use a long option"
       },
       {
         "toolName": "read_file",
@@ -65,7 +199,7 @@
         "toolName": "exec_command",
         "input": {
           "command": {
-            "$regex": "^(echo|ls|cat|head|tail|wc|nl|date|pwd|uname|fd|rg|jq)$"
+            "$regex": "^(echo|ls|cat|head|tail|wc|nl|date|pwd|uname|jq)$"
           }
         },
         "action": "allow"
@@ -74,7 +208,12 @@
         "toolName": "exec_command",
         "input": {
           "command": "sed",
-          "args": ["-n", { "$regex": "^\\d+(,\\d+)?(p|l)$" }]
+          "args": {
+            "$and": [
+              ["-n", { "$regex": "^\\d+(,\\d+)?[pl]$" }],
+              { "$every": { "$or": ["-n", { "$regex": "^[^-]" }] } }
+            ]
+          }
         },
         "action": "allow"
       },
@@ -82,47 +221,572 @@
         "toolName": "exec_command",
         "input": {
           "command": "git",
-          "args": { "$has": "--ext-diff" }
+          "args": ["--version"]
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$or": [
+              [{ "$not": "-C" }],
+              ["-C", { "$regex": "." }, { "$regex": "^-" }]
+            ]
+          }
+        },
+        "action": "deny",
+        "reason": "Use git -C DIR as the first and only global option before the subcommand; other global options like -c or --exec-path can change configuration or run arbitrary commands"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$or": [
+              { "$some": "--ext-diff" },
+              { "$some": { "$regex": "^(--filters|--textconv)$" } },
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "cat-file"],
+                  { "$some": { "$regex": "^(--fi|--t)" } }
+                ]
+              },
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "grep"],
+                  { "$some": { "$regex": "^--textc" } }
+                ]
+              },
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "grep"],
+                  {
+                    "$some": {
+                      "$regex": "^(--op|-[^-]*O)"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         },
         "action": "ask",
-        "reason": "--ext-diff can run an external diff program"
+        "reason": "--ext-diff, --filters, --textconv, --open-files-in-pager can run external programs"
       },
       {
         "toolName": "exec_command",
         "input": {
           "command": "git",
-          "args": [{ "$regex": "^(status|diff|log|show|rev-parse)$" }]
+          "args": { "$some": { "$regex": "^--output(=|$)" } }
+        },
+        "action": "ask",
+        "reason": "--output writes to a file"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": [
+            "-C",
+            { "$regex": "^[^-]" },
+            {
+              "$regex": "^(status|diff|log|show|blame|grep|rev-parse|rev-list|ls-files|ls-tree|cat-file|describe|shortlog|name-rev|merge-base|cherry|check-ignore|check-attr|check-mailmap|check-ref-format|for-each-ref|show-ref|show-branch|whatchanged|range-diff|diff-tree|diff-files|diff-index|verify-commit|verify-tag|count-objects|var|version)$"
+            }
+          ]
         },
         "action": "allow"
       },
       {
         "toolName": "exec_command",
-        "input": { "command": "git", "args": ["branch", "--show-current"] },
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "branch"],
+              {
+                "$every": {
+                  "$or": [
+                    "-C",
+                    "--list",
+                    "-l",
+                    "-a",
+                    "--all",
+                    "-r",
+                    "--remotes",
+                    "-v",
+                    "-vv",
+                    "--verbose",
+                    "-i",
+                    "--ignore-case",
+                    "-q",
+                    "--quiet",
+                    "--color",
+                    "--no-color",
+                    "--column",
+                    "--no-column",
+                    "--omit-empty",
+                    "--abbrev",
+                    "--no-abbrev",
+                    "--show-current",
+                    "--contains",
+                    "--no-contains",
+                    "--merged",
+                    "--no-merged",
+                    "--points-at",
+                    "--sort",
+                    "--format",
+                    { "$regex": "^-[arviql]+$" },
+                    {
+                      "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=(.*)?$"
+                    },
+                    { "$regex": "^[^-]" }
+                  ]
+                }
+              },
+              {
+                "$or": [
+                  { "$some": { "$regex": "^(--list|-l)$" } },
+                  {
+                    "$and": [
+                      {
+                        "$some": {
+                          "$regex": "^(--merged|--no-merged|--contains|--no-contains|--points-at|--sort|--format)$"
+                        }
+                      },
+                      {
+                        "$not": {
+                          "$count": { "of": { "$regex": "^[^-]" }, "max": 3 }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$not": {
+                      "$count": { "of": { "$regex": "^[^-]" }, "max": 2 }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
         "action": "allow"
       },
       {
         "toolName": "exec_command",
-        "input": { "command": "docker", "args": [{ "$regex": "^(ps|logs)$" }] },
+        "input": {
+          "command": "git",
+          "args": {
+            "$or": [
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "tag"],
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "--list",
+                        "-l",
+                        "-n",
+                        "-i",
+                        "--ignore-case",
+                        "-q",
+                        "--quiet",
+                        "--color",
+                        "--no-color",
+                        "--column",
+                        "--no-column",
+                        "--omit-empty",
+                        "--abbrev",
+                        "--no-abbrev",
+                        "--contains",
+                        "--no-contains",
+                        "--merged",
+                        "--no-merged",
+                        "--points-at",
+                        "--sort",
+                        "--format",
+                        { "$regex": "^-n\\d*$" },
+                        {
+                          "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=(.*)?$"
+                        },
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  },
+                  {
+                    "$or": [
+                      { "$some": { "$regex": "^(--list|-l)$" } },
+                      {
+                        "$and": [
+                          {
+                            "$some": {
+                              "$regex": "^(--merged|--no-merged|--contains|--no-contains|--points-at|--sort|--format)$"
+                            }
+                          },
+                          {
+                            "$not": {
+                              "$count": {
+                                "of": { "$regex": "^[^-]" },
+                                "max": 3
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "$not": {
+                          "$count": { "of": { "$regex": "^[^-]" }, "max": 2 }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$and": [
+                  [
+                    "-C",
+                    { "$regex": "^[^-]" },
+                    "tag",
+                    { "$regex": "^(--verify|-v)$" }
+                  ],
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "--verify",
+                        "-v",
+                        "--format",
+                        { "$regex": "^--format=(.*)?$" },
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$or": [
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "remote"],
+                  {
+                    "$not": {
+                      "$count": { "of": { "$regex": "^[^-]" }, "max": 2 }
+                    }
+                  },
+                  {
+                    "$every": {
+                      "$or": ["-C", "-v", "--verbose", { "$regex": "^[^-]" }]
+                    }
+                  }
+                ]
+              },
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "remote", "get-url"],
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "get-url",
+                        "--push",
+                        "--no-push",
+                        "--all",
+                        "--no-all",
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  },
+                  {
+                    "$not": {
+                      "$count": { "of": { "$regex": "^[^-]" }, "max": 4 }
+                    }
+                  }
+                ]
+              },
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "remote", "show"],
+                  { "$some": { "$regex": "^(--no-query|-n)$" } },
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "show",
+                        "-n",
+                        "--no-query",
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  },
+                  {
+                    "$not": {
+                      "$count": { "of": { "$regex": "^[^-]" }, "max": 4 }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$or": [
+              {
+                "$and": [
+                  ["-C", { "$regex": "^[^-]" }, "config"],
+                  {
+                    "$some": {
+                      "$regex": "^(--get|--get-all|--get-regexp|--get-urlmatch|--get-colorbool|--list|-l)$"
+                    }
+                  },
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "--get",
+                        "--get-all",
+                        "--get-regexp",
+                        "--get-urlmatch",
+                        "--get-colorbool",
+                        "--list",
+                        "-l",
+                        "--global",
+                        "--system",
+                        "--local",
+                        "--worktree",
+                        "-f",
+                        "--file",
+                        "--blob",
+                        "-t",
+                        "--type",
+                        "--bool",
+                        "--int",
+                        "--bool-or-int",
+                        "--bool-or-str",
+                        "--path",
+                        "--expiry-date",
+                        "--no-type",
+                        "--default",
+                        "--fixed-value",
+                        "--includes",
+                        "--no-includes",
+                        "-z",
+                        "--null",
+                        "--name-only",
+                        "--show-origin",
+                        "--show-scope",
+                        "--show-names",
+                        {
+                          "$regex": "^--(type|default|file|blob)=(.*)?$"
+                        },
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "$and": [
+                  [
+                    "-C",
+                    { "$regex": "^[^-]" },
+                    "config",
+                    { "$regex": "^(list|get)$" }
+                  ],
+                  {
+                    "$every": {
+                      "$or": [
+                        "-C",
+                        "list",
+                        "get",
+                        "--global",
+                        "--system",
+                        "--local",
+                        "--worktree",
+                        "-f",
+                        "--file",
+                        "--blob",
+                        "-t",
+                        "--type",
+                        "--bool",
+                        "--int",
+                        "--bool-or-int",
+                        "--bool-or-str",
+                        "--path",
+                        "--expiry-date",
+                        "--no-type",
+                        "--all",
+                        "--regexp",
+                        "--value",
+                        "--fixed-value",
+                        "--default",
+                        "--url",
+                        "--includes",
+                        "--no-includes",
+                        "-z",
+                        "--null",
+                        "--name-only",
+                        "--show-origin",
+                        "--show-scope",
+                        "--show-names",
+                        {
+                          "$regex": "^--(type|default|file|blob|value|url|regexp)=(.*)?$"
+                        },
+                        { "$regex": "^[^-]" }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "worktree", "list"],
+              {
+                "$every": {
+                  "$or": [
+                    "-C",
+                    "list",
+                    "-v",
+                    "--verbose",
+                    "--porcelain",
+                    "--no-porcelain",
+                    "--expire",
+                    "-z",
+                    { "$regex": "^--expire=(.*)?$" },
+                    { "$regex": "^[^-]" }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "reflog"],
+              { "$not": { "$some": { "$regex": "^(expire|delete)$" } } }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "notes"],
+              {
+                "$not": {
+                  "$some": {
+                    "$regex": "^(add|append|copy|edit|merge|prune|remove|rm)$"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "action": "allow"
+      },
+      {
+        "toolName": "exec_command",
+        "input": {
+          "command": "git",
+          "args": {
+            "$and": [
+              ["-C", { "$regex": "^[^-]" }, "symbolic-ref"],
+              {
+                "$every": {
+                  "$or": [
+                    "-C",
+                    "-q",
+                    "--quiet",
+                    "--short",
+                    "--no-recurse",
+                    "--recurse",
+                    { "$regex": "^[^-]" }
+                  ]
+                }
+              },
+              {
+                "$not": {
+                  "$count": { "of": { "$regex": "^[^-]" }, "max": 3 }
+                }
+              }
+            ]
+          }
+        },
         "action": "allow"
       },
       {
         "toolName": "exec_command",
         "input": {
           "command": "docker",
-          "args": ["compose", { "$regex": "^(ps|logs)$" }]
+          "args": {
+            "$or": [
+              [
+                {
+                  "$regex": "^(ps|logs|inspect|images|version|info|top|diff|port)$"
+                }
+              ],
+              ["image", { "$regex": "^(ls|history|inspect)$" }],
+              ["container", { "$regex": "^(ls|inspect)$" }],
+              ["volume", { "$regex": "^(ls|inspect)$" }],
+              ["network", { "$regex": "^(ls|inspect)$" }],
+              ["system", "df"],
+              ["compose", { "$regex": "^(ps|logs|config|images|ls)$" }]
+            ]
+          }
         },
         "action": "allow"
       },
       {
         "toolName": "tmux_command",
-        "input": { "command": { "$regex": "^(list-sessions|list-windows)$" } },
+        "input": {
+          "command": {
+            "$regex": "^(capture-pane|has-session|list-keys|list-sessions|list-windows)$"
+          }
+        },
         "action": "allow"
       },
       {
         "toolName": "exec_command",
         "input": {
           "command": "gh",
-          "args": { "$has": { "$regex": "^--hostname($|=)" } }
+          "args": { "$some": { "$regex": "^--hostname($|=)" } }
         },
         "action": "deny",
         "reason": "--hostname is not allowed; gh must target the default host (github.com)"
@@ -216,6 +880,82 @@
         "expectedAction": null
       },
       {
+        "desc": "sed with known pattern should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "sed", "args": ["-n", "10,20p", "file.txt"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "sed with single line pattern should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "sed", "args": ["-n", "42p", "file.txt"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "sed with multiple files should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "sed",
+            "args": ["-n", "1p", "a.txt", "b.txt"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "sed without -n should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "sed", "args": ["1p", "file.txt"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "sed with an extra option after the script should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "sed",
+            "args": ["-n", "1p", "-e", "1e ls", "file.txt"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "sed with an in-place option should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "sed",
+            "args": ["-n", "1p", "-i", "file.txt"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "sed with a script that executes a command should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "sed", "args": ["-n", "1e ls", "file.txt"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "sed with a script that writes to a file should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "sed",
+            "args": ["-n", "1w out.txt", "file.txt"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
         "desc": "fd with safe args should be allowed",
         "toolUse": {
           "toolName": "exec_command",
@@ -232,44 +972,100 @@
         "expectedAction": "allow"
       },
       {
-        "desc": "fd with unsafe args should require approval",
+        "desc": "fd with unsafe args should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "fd", "args": ["--unrestricted"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
       },
       {
-        "desc": "fd with -I option should require approval",
+        "desc": "fd with -I option should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "fd", "args": ["-I", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
       },
       {
-        "desc": "fd with -HI combined options should require approval",
+        "desc": "fd with -HI combined options should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "fd", "args": ["-HI", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "fd with -IH combined options should require approval",
+        "desc": "fd with -IH combined options should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "fd", "args": ["-IH", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "fd with -Hx=command combined options with value should require approval",
+        "desc": "fd with -Hx=command combined options with value should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "fd", "args": ["-Hx=cat", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "fd with -l should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["-l", "pattern"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "fd with --list-details should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["--list-details", "pattern"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "fd with -t should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["-t", "f", "pattern"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "fd with --exec should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["--exec", "ls", "pattern"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "fd with -x should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["-x", "ls", "pattern"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "fd with --follow should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["--follow", "pattern"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "fd with --no-ignore-vcs should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "fd", "args": ["--no-ignore-vcs", "pattern"] }
+        },
+        "expectedAction": null
       },
       {
         "desc": "rg with safe args should be allowed",
@@ -288,55 +1084,95 @@
         "expectedAction": "allow"
       },
       {
-        "desc": "rg with unsafe args should require approval",
+        "desc": "rg with unsafe args should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "rg", "args": ["--unrestricted"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
       },
       {
-        "desc": "rg with -u option should require approval",
+        "desc": "rg with -u option should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "rg", "args": ["-u", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
       },
       {
-        "desc": "rg with -Hu combined options should require approval",
+        "desc": "rg with -Hu combined options should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "rg", "args": ["-Hu", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "rg with -uH combined options should require approval",
+        "desc": "rg with -uH combined options should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "rg", "args": ["-uH", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": "deny"
       },
       {
-        "desc": "sed with known pattern should be allowed",
+        "desc": "rg with separate short options should be allowed",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "sed", "args": ["-n", "10,20p", "file.txt"] }
+          "input": { "command": "rg", "args": ["-n", "-i", "pattern"] }
         },
         "expectedAction": "allow"
       },
       {
-        "desc": "sed with single line pattern should be allowed",
+        "desc": "rg with -ni combined options should be denied",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "sed", "args": ["-n", "42p", "file.txt"] }
+          "input": { "command": "rg", "args": ["-ni", "pattern"] }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "rg with -z should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "rg", "args": ["-z", "pattern", "file.gz"] }
         },
         "expectedAction": "allow"
       },
       {
-        "desc": "rg with a separate --pre argument should require approval",
+        "desc": "rg with --search-zip should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "rg", "args": ["--search-zip", "pattern"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "rg with --hostname-bin should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "rg", "args": ["--hostname-bin=id", "pattern"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "rg with --type should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "rg", "args": ["--type", "py", "pattern"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "rg with --follow should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "rg", "args": ["--follow", "pattern"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "rg with a separate --pre argument should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
@@ -344,15 +1180,34 @@
             "args": ["--pre", "converter", "pattern"]
           }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
       },
       {
-        "desc": "rg with an inline --pre argument should require approval",
+        "desc": "rg with an inline --pre argument should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
           "input": { "command": "rg", "args": ["--pre=converter", "pattern"] }
         },
-        "expectedAction": "ask"
+        "expectedAction": null
+      },
+      {
+        "desc": "git without -C should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["status"] }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "git with a global option after -C should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "-c", "user.name=agent", "status"]
+          }
+        },
+        "expectedAction": "deny"
       },
       {
         "desc": "git diff with --ext-diff should require approval",
@@ -360,7 +1215,7 @@
           "toolName": "exec_command",
           "input": {
             "command": "git",
-            "args": ["diff", "--stat", "--ext-diff"]
+            "args": ["-C", ".", "diff", "--stat", "--ext-diff"]
           }
         },
         "expectedAction": "ask"
@@ -369,31 +1224,593 @@
         "desc": "git diff with --no-ext-diff should be allowed",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "git", "args": ["diff", "--no-ext-diff"] }
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff", "--no-ext-diff"]
+          }
         },
         "expectedAction": "allow"
+      },
+      {
+        "desc": "git diff with --output should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "diff", "--output=out.txt"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git grep with --open-files-in-pager should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "grep", "--open-files-in-pager=sh", "foo"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git grep with -O should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "grep", "-O", "foo"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git grep with an abbreviated --open-files-in-pager should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "grep", "--op=echo", "foo"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git grep with an abbreviated --textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "grep", "--textc", "foo"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git cat-file with --filters should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "cat-file", "--filters", "HEAD:README.md"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git cat-file with an abbreviated --filters should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "cat-file", "--filt", "HEAD:README.md"]
+          }
+        },
+        "expectedAction": "ask"
+      },
+      {
+        "desc": "git cat-file with an abbreviated --textconv should require approval",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "cat-file", "--t", "HEAD:README.md"]
+          }
+        },
+        "expectedAction": "ask"
       },
       {
         "desc": "git status should be allowed",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "git", "args": ["status"] }
+          "input": { "command": "git", "args": ["-C", ".", "status"] }
         },
         "expectedAction": "allow"
+      },
+      {
+        "desc": "git --version should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["--version"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git with a path starting with - should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", "-l", "branch", "foo"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git config set with a path starting with - should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", "--get", "config", "set", "user.name", "agent"]
+          }
+        },
+        "expectedAction": null
       },
       {
         "desc": "git branch --show-current should be allowed",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "git", "args": ["branch", "--show-current"] }
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--show-current"]
+          }
         },
         "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch --show-current with -D should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--show-current", "-D", "foo"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git branch --list with a pattern should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--list", "feat/*"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch -v should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "branch", "-v"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch -D should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "-D", "foo"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git branch --contains should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--contains", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch --merged should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--merged"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch --sort should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--sort", "creatordate"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git branch --sort with a branch name should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--sort", "creatordate", "foo"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git branch --show-current with extra arguments should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "--show-current", "a", "b"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git branch creation should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "branch", "foo"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git branch -m should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "branch", "-m", "a", "b"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git tag -l should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "tag", "-l"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git tag --verify should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "tag", "--verify", "v1.0.0"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git tag creation should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "tag", "v1.0.0"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git tag --contains should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "tag", "--contains", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git tag -v should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "tag", "-v", "v1.0.0"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git tag --sort with a tag name should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "tag", "--sort", "creatordate", "v1"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git tag -d should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "tag", "-d", "v1"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git remote -v should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "remote", "-v"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git remote add should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "remote", "add", "origin", "url"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git remote show without -n should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "remote", "show", "origin"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git remote show -n should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "remote", "show", "-n", "origin"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git remote get-url should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "remote", "get-url", "origin"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git remote set-url should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "remote", "set-url", "origin", "url"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git config --get should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "config", "--get", "user.name"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git config list should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "config", "list", "--local"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git config set should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "config", "set", "user.name", "agent"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git config with a bare key should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "config", "user.name", "agent"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git worktree list should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "worktree", "list"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git worktree add should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "worktree", "add", "../wt"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git worktree remove should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "worktree", "remove", "../wt"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git reflog should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "reflog"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git reflog expire should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "reflog", "expire", "--all"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git reflog delete should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "reflog", "delete", "HEAD@{0}"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git notes show should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "notes", "show"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git notes add should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "notes", "add", "-m", "note"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git notes rm should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "notes", "rm", "HEAD"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git symbolic-ref HEAD should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "symbolic-ref", "HEAD"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "git symbolic-ref update should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "symbolic-ref", "HEAD", "refs/heads/foo"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git symbolic-ref -d should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "symbolic-ref", "-d", "HEAD"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git fetch should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "git", "args": ["-C", ".", "fetch"] }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "git archive should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "git",
+            "args": ["-C", ".", "archive", "HEAD"]
+          }
+        },
+        "expectedAction": null
       },
       {
         "desc": "git commit should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
-          "input": { "command": "git", "args": ["commit"] }
+          "input": { "command": "git", "args": ["-C", ".", "commit"] }
         },
         "expectedAction": null
       },
@@ -428,6 +1845,63 @@
           "input": { "command": "list-sessions" }
         },
         "expectedAction": "allow"
+      },
+      {
+        "desc": "docker inspect should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "docker",
+            "args": ["inspect", "container-name"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "docker image ls should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "docker", "args": ["image", "ls"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "docker compose config should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "docker", "args": ["compose", "config"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "docker image rm should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "docker",
+            "args": ["image", "rm", "image-name"]
+          }
+        },
+        "expectedAction": null
+      },
+      {
+        "desc": "tmux capture-pane should be allowed",
+        "toolUse": {
+          "toolName": "tmux_command",
+          "input": {
+            "command": "capture-pane",
+            "args": ["-p", "-t", "session"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "tmux send-keys should not match any pattern",
+        "toolUse": {
+          "toolName": "tmux_command",
+          "input": { "command": "send-keys", "args": ["-t", "session", "ls"] }
+        },
+        "expectedAction": null
       },
       {
         "desc": "gh pr view should be allowed",
