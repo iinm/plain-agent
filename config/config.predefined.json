@@ -846,7 +846,7 @@
               { "$some": { "$regex": "^(?:-R$|--repo(?:=|$))" } },
               {
                 "$some": {
-                  "$regex": "://|(?:^|=)git@|[^/]+/[^/]+/"
+                  "$regex": "://|(?:^|=)git@|^[^/]+\\.[^/]+/"
                 }
               }
             ]
@@ -1869,6 +1869,28 @@
           "input": {
             "command": "gh",
             "args": ["pr", "view", "-R", "owner/repo"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh pr view with -R host/owner should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "-R", "github.example.com/owner"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh search with -R owner/repo and a 3-segment query should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["search", "-R", "owner/repo", "a/b/c"]
           }
         },
         "expectedAction": "allow"
