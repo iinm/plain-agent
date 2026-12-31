@@ -868,23 +868,13 @@
         "toolName": "exec_command",
         "input": {
           "command": "gh",
-          "args": ["pr", { "$regex": "^(list|view|diff)$" }]
-        },
-        "action": "allow"
-      },
-      {
-        "toolName": "exec_command",
-        "input": {
-          "command": "gh",
-          "args": ["issue", { "$regex": "^(list|view)$" }]
-        },
-        "action": "allow"
-      },
-      {
-        "toolName": "exec_command",
-        "input": {
-          "command": "gh",
-          "args": ["search"]
+          "args": {
+            "$or": [
+              ["pr", { "$regex": "^(list|view|diff)$" }],
+              ["issue", { "$regex": "^(list|view)$" }],
+              ["search"]
+            ]
+          }
         },
         "action": "allow"
       },
@@ -894,7 +884,7 @@
           "command": "gh",
           "args": {
             "$count": {
-              "of": { "$regex": "(--method|^-[a-zA-Z]*X)" },
+              "of": { "$regex": "^--method(?:=|$)|^-X$" },
               "max": 1
             }
           }
@@ -1762,6 +1752,23 @@
               "repos/owner/repo/issues/1",
               "-X",
               "DELETE"
+            ]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh api with attached -X value should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": [
+              "api",
+              "--method",
+              "GET",
+              "repos/owner/repo/issues/1",
+              "-XDELETE"
             ]
           }
         },
