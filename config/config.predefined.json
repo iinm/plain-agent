@@ -843,10 +843,10 @@
           "command": "gh",
           "args": {
             "$and": [
-              { "$some": { "$regex": "^(?:-R$|--repo(?:=|$))" } },
+              { "$some": { "$regex": "^-R$|^--repo=|^--repo$" } },
               {
                 "$some": {
-                  "$regex": "://|(?:^|=)git@|^[^/]+\\.[^/]+/"
+                  "$regex": "://|^git@|=git@|^[^/]+\\.[^/]+/"
                 }
               }
             ]
@@ -884,7 +884,7 @@
           "command": "gh",
           "args": {
             "$count": {
-              "of": { "$regex": "^--method(?:=|$)|^-X$" },
+              "of": { "$regex": "^--method=|^--method$|^-X$" },
               "max": 1
             }
           }
