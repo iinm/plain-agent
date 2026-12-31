@@ -245,8 +245,7 @@
           "command": "git",
           "args": {
             "$or": [
-              { "$some": "--ext-diff" },
-              { "$some": { "$regex": "^(--filters|--textconv)$" } },
+              { "$some": { "$regex": "^(--ext-diff|--filters|--textconv)$" } },
               {
                 "$and": [
                   ["-C", { "$regex": "^[^-]" }, "cat-file"],
@@ -256,17 +255,7 @@
               {
                 "$and": [
                   ["-C", { "$regex": "^[^-]" }, "grep"],
-                  { "$some": { "$regex": "^--textc" } }
-                ]
-              },
-              {
-                "$and": [
-                  ["-C", { "$regex": "^[^-]" }, "grep"],
-                  {
-                    "$some": {
-                      "$regex": "^(--op|-[^-]*O)"
-                    }
-                  }
+                  { "$some": { "$regex": "^(--textc|--op|-[^-]*O)" } }
                 ]
               }
             ]
@@ -292,10 +281,12 @@
             "$and": [
               ["-C", { "$regex": "^[^-]" }, "diff"],
               {
-                "$or": [
-                  { "$every": { "$not": "--no-textconv" } },
-                  { "$every": { "$not": "--no-ext-diff" } }
-                ]
+                "$not": {
+                  "$and": [
+                    { "$some": "--no-textconv" },
+                    { "$some": "--no-ext-diff" }
+                  ]
+                }
               }
             ]
           }
@@ -376,7 +367,7 @@
                     "--format",
                     { "$regex": "^-[arviql]+$" },
                     {
-                      "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=(.*)?$"
+                      "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=.*$"
                     },
                     { "$regex": "^[^-]" }
                   ]
@@ -447,7 +438,7 @@
                         "--format",
                         { "$regex": "^-n\\d*$" },
                         {
-                          "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=(.*)?$"
+                          "$regex": "^--(format|sort|contains|no-contains|merged|no-merged|points-at|abbrev|color)=.*$"
                         },
                         { "$regex": "^[^-]" }
                       ]
@@ -497,7 +488,7 @@
                         "--verify",
                         "-v",
                         "--format",
-                        { "$regex": "^--format=(.*)?$" },
+                        { "$regex": "^--format=.*$" },
                         { "$regex": "^[^-]" }
                       ]
                     }
@@ -537,7 +528,6 @@
                     "$every": {
                       "$or": [
                         "-C",
-                        "get-url",
                         "--push",
                         "--no-push",
                         "--all",
@@ -559,13 +549,7 @@
                   { "$some": { "$regex": "^(--no-query|-n)$" } },
                   {
                     "$every": {
-                      "$or": [
-                        "-C",
-                        "show",
-                        "-n",
-                        "--no-query",
-                        { "$regex": "^[^-]" }
-                      ]
+                      "$or": ["-C", "-n", "--no-query", { "$regex": "^[^-]" }]
                     }
                   },
                   {
@@ -632,7 +616,7 @@
                         "--show-scope",
                         "--show-names",
                         {
-                          "$regex": "^--(type|default|file|blob)=(.*)?$"
+                          "$regex": "^--(type|default|file|blob)=.*$"
                         },
                         { "$regex": "^[^-]" }
                       ]
@@ -652,8 +636,6 @@
                     "$every": {
                       "$or": [
                         "-C",
-                        "list",
-                        "get",
                         "--global",
                         "--system",
                         "--local",
@@ -685,7 +667,7 @@
                         "--show-scope",
                         "--show-names",
                         {
-                          "$regex": "^--(type|default|file|blob|value|url|regexp)=(.*)?$"
+                          "$regex": "^--(type|default|file|blob|value|url|regexp)=.*$"
                         },
                         { "$regex": "^[^-]" }
                       ]
@@ -709,14 +691,13 @@
                 "$every": {
                   "$or": [
                     "-C",
-                    "list",
                     "-v",
                     "--verbose",
                     "--porcelain",
                     "--no-porcelain",
                     "--expire",
                     "-z",
-                    { "$regex": "^--expire=(.*)?$" },
+                    { "$regex": "^--expire=.*$" },
                     { "$regex": "^[^-]" }
                   ]
                 }
@@ -899,7 +880,7 @@
           "args": ["api", { "$not": { "$regex": "^--(method|help)" } }]
         },
         "action": "deny",
-        "reason": "--method must be specified right after 'api'"
+        "reason": "Specify --method right after 'api' (or use --help)"
       },
       {
         "toolName": "exec_command",
@@ -908,7 +889,7 @@
           "args": ["api", "--method", "GET", { "$regex": "(\\.\\.|%2[eE])" }]
         },
         "action": "deny",
-        "reason": "Omit '..' from the gh api endpoint; it can resolve to another API path"
+        "reason": "Omit '..' (including percent-encoded forms) from the gh api endpoint; it can resolve to another API path"
       },
       {
         "toolName": "exec_command",
@@ -1691,14 +1672,6 @@
         "expectedAction": null
       },
       {
-        "desc": "tmux list-sessions should be allowed",
-        "toolUse": {
-          "toolName": "tmux_command",
-          "input": { "command": "list-sessions" }
-        },
-        "expectedAction": "allow"
-      },
-      {
         "desc": "docker image rm should not match any pattern",
         "toolUse": {
           "toolName": "exec_command",
@@ -1710,6 +1683,14 @@
         "expectedAction": null
       },
       {
+        "desc": "tmux list-sessions should be allowed",
+        "toolUse": {
+          "toolName": "tmux_command",
+          "input": { "command": "list-sessions" }
+        },
+        "expectedAction": "allow"
+      },
+      {
         "desc": "tmux send-keys should not match any pattern",
         "toolUse": {
           "toolName": "tmux_command",
@@ -1718,41 +1699,12 @@
         "expectedAction": null
       },
       {
-        "desc": "gh with --hostname should be denied",
+        "desc": "gh pr view with combined short options should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
             "command": "gh",
-            "args": ["pr", "list", "--hostname", "github.example.com"]
-          }
-        },
-        "expectedAction": "deny"
-      },
-      {
-        "desc": "gh with --hostname= should be denied",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["pr", "list", "--hostname=github.example.com"]
-          }
-        },
-        "expectedAction": "deny"
-      },
-      {
-        "desc": "gh api with both --method and -X should be denied",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": [
-              "api",
-              "--method",
-              "GET",
-              "repos/owner/repo/issues/1",
-              "-X",
-              "DELETE"
-            ]
+            "args": ["pr", "view", "-wR", "owner/repo"]
           }
         },
         "expectedAction": "deny"
@@ -1775,66 +1727,26 @@
         "expectedAction": "deny"
       },
       {
-        "desc": "gh api without --method should be denied",
+        "desc": "gh with --hostname should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
             "command": "gh",
-            "args": ["api", "repos/owner/repo/pulls"]
+            "args": ["pr", "list", "--hostname", "github.example.com"]
           }
         },
         "expectedAction": "deny"
       },
       {
-        "desc": "gh pr view should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": { "command": "gh", "args": ["pr", "view"] }
-        },
-        "expectedAction": "allow"
-      },
-      {
-        "desc": "gh issue view should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": { "command": "gh", "args": ["issue", "view", "1"] }
-        },
-        "expectedAction": "allow"
-      },
-      {
-        "desc": "gh search should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": { "command": "gh", "args": ["search", "foo"] }
-        },
-        "expectedAction": "allow"
-      },
-      {
-        "desc": "gh api for PR comments should be allowed",
+        "desc": "gh with --hostname= should be denied",
         "toolUse": {
           "toolName": "exec_command",
           "input": {
             "command": "gh",
-            "args": [
-              "api",
-              "--method",
-              "GET",
-              "repos/owner/repo/pulls/123/comments"
-            ]
+            "args": ["pr", "list", "--hostname=github.example.com"]
           }
         },
-        "expectedAction": "allow"
-      },
-      {
-        "desc": "gh api --method POST should not match any pattern",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["api", "--method", "POST", "repos/owner/repo/issues"]
-          }
-        },
-        "expectedAction": null
+        "expectedAction": "deny"
       },
       {
         "desc": "gh pr view with -R host/owner/repo should be denied",
@@ -1870,17 +1782,6 @@
         "expectedAction": "deny"
       },
       {
-        "desc": "gh pr view with -R owner/repo should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["pr", "view", "-R", "owner/repo"]
-          }
-        },
-        "expectedAction": "allow"
-      },
-      {
         "desc": "gh pr view with -R host/owner should be denied",
         "toolUse": {
           "toolName": "exec_command",
@@ -1890,17 +1791,6 @@
           }
         },
         "expectedAction": "deny"
-      },
-      {
-        "desc": "gh search with -R owner/repo and a 3-segment query should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["search", "-R", "owner/repo", "a/b/c"]
-          }
-        },
-        "expectedAction": "allow"
       },
       {
         "desc": "gh pr view with --repo=URL should be denied",
@@ -1935,28 +1825,6 @@
           "input": {
             "command": "gh",
             "args": ["pr", "view", "--repo=git@github.example.com:owner/repo"]
-          }
-        },
-        "expectedAction": "deny"
-      },
-      {
-        "desc": "gh pr view with --repo=owner/repo should be allowed",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["pr", "view", "--repo=owner/repo"]
-          }
-        },
-        "expectedAction": "allow"
-      },
-      {
-        "desc": "gh pr view with combined short options should be denied",
-        "toolUse": {
-          "toolName": "exec_command",
-          "input": {
-            "command": "gh",
-            "args": ["pr", "view", "-wR", "owner/repo"]
           }
         },
         "expectedAction": "deny"
@@ -2007,6 +1875,92 @@
         "expectedAction": "deny"
       },
       {
+        "desc": "gh pr view should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "gh", "args": ["pr", "view"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh issue view should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "gh", "args": ["issue", "view", "1"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh search should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": { "command": "gh", "args": ["search", "foo"] }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh pr view with -R owner/repo should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "-R", "owner/repo"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh search with -R owner/repo and a 3-segment query should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["search", "-R", "owner/repo", "a/b/c"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh pr view with --repo=owner/repo should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["pr", "view", "--repo=owner/repo"]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh api with both --method and -X should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": [
+              "api",
+              "--method",
+              "GET",
+              "repos/owner/repo/issues/1",
+              "-X",
+              "DELETE"
+            ]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
+        "desc": "gh api without --method should be denied",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["api", "repos/owner/repo/pulls"]
+          }
+        },
+        "expectedAction": "deny"
+      },
+      {
         "desc": "gh api GET with .. path segment should be denied",
         "toolUse": {
           "toolName": "exec_command",
@@ -2037,6 +1991,33 @@
           }
         },
         "expectedAction": "deny"
+      },
+      {
+        "desc": "gh api for PR comments should be allowed",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": [
+              "api",
+              "--method",
+              "GET",
+              "repos/owner/repo/pulls/123/comments"
+            ]
+          }
+        },
+        "expectedAction": "allow"
+      },
+      {
+        "desc": "gh api --method POST should not match any pattern",
+        "toolUse": {
+          "toolName": "exec_command",
+          "input": {
+            "command": "gh",
+            "args": ["api", "--method", "POST", "repos/owner/repo/issues"]
+          }
+        },
+        "expectedAction": null
       },
       {
         "desc": "bash -c without shell features should be denied",
