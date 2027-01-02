@@ -1,6 +1,6 @@
 {
   "name": "@iinm/plain-agent",
-  "version": "1.21.1",
+  "version": "1.22.0",
   "description": "A lightweight CLI coding agent.",
   "license": "MIT",
   "type": "module",
